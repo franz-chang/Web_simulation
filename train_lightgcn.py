@@ -84,23 +84,30 @@ def evaluate(
     ndcg = {k: 0.0 for k in ks}
     valid_users = 0
 
-    for uid, target in user_target.items():
-        history = user_train.get(uid, [])
-        if not history or target <= 0:
-            continue
-        scores = torch.matmul(item_emb, user_emb[uid])
-        scores = scores.clone()
-        scores[0] = -1e9
-        for item in set(history):
-            if item != target:
-                scores[item] = -1e9
-        target_score = float(scores[target].item())
-        rank = int((scores > target_score).sum().item()) + 1
-        valid_users += 1
-        for k in ks:
-            if rank <= k:
-                hit[k] += 1.0
-                ndcg[k] += 1.0 / np.log2(rank + 1.0)
+    eval_rows = [(uid, user_train[uid], target) for uid, target in user_target.items()
+                 if target > 0 and user_train.get(uid)]
+    for start in range(0, len(eval_rows), 512):
+        chunk = eval_rows[start : start + 512]
+        users = torch.tensor([uid for uid, _, _ in chunk], device=user_emb.device)
+        targets = torch.tensor([target for _, _, target in chunk], device=user_emb.device)
+        scores = torch.matmul(user_emb[users], item_emb.transpose(0, 1))
+        scores[:, 0] = -1e9
+        mask_rows, mask_items = [], []
+        for row_idx, (_, history, target) in enumerate(chunk):
+            for item in set(history):
+                if item != target:
+                    mask_rows.append(row_idx)
+                    mask_items.append(item)
+        if mask_rows:
+            scores[mask_rows, mask_items] = -1e9
+        target_scores = scores.gather(1, targets[:, None])
+        ranks = ((scores > target_scores).sum(dim=1) + 1).cpu().tolist()
+        valid_users += len(ranks)
+        for rank in ranks:
+            for k in ks:
+                if rank <= k:
+                    hit[k] += 1.0
+                    ndcg[k] += 1.0 / np.log2(rank + 1.0)
 
     if valid_users == 0:
         return {f"HR@{k}": 0.0 for k in ks} | {f"NDCG@{k}": 0.0 for k in ks}

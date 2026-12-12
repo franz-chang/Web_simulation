@@ -76,25 +76,26 @@ def evaluate(
     ndcg = {k: 0.0 for k in ks}
     valid_users = 0
 
-    for uid, target in user_target.items():
-        history = user_train.get(uid, [])
-        if not history:
-            continue
-        history = history[-max_history:]
-        x = torch.zeros((1, input_dim), dtype=torch.float32, device=device)
-        x[0, torch.LongTensor(history).to(device)] = 1.0
-        logits = model.recommend_logits(x)[0].detach().cpu()
-        logits[0] = -1e9
-        for item in set(history):
-            if item != target:
-                logits[item] = -1e9
-        target_score = float(logits[target].item())
-        rank = int((logits > target_score).sum().item()) + 1
-        valid_users += 1
-        for k in ks:
-            if rank <= k:
-                hit[k] += 1.0
-                ndcg[k] += 1.0 / np.log2(rank + 1.0)
+    eval_rows = [(user_train[uid][-max_history:], target) for uid, target in user_target.items()
+                 if user_train.get(uid)]
+    for start in range(0, len(eval_rows), 256):
+        chunk = eval_rows[start : start + 256]
+        x = np.zeros((len(chunk), input_dim), dtype=np.float32)
+        for row_idx, (history, _) in enumerate(chunk):
+            x[row_idx, history] = 1.0
+        scores_batch = model.recommend_logits(torch.from_numpy(x).to(device)).detach().cpu()
+        for (history, target), logits in zip(chunk, scores_batch):
+            logits[0] = -1e9
+            for item in set(history):
+                if item != target:
+                    logits[item] = -1e9
+            target_score = float(logits[target].item())
+            rank = int((logits > target_score).sum().item()) + 1
+            valid_users += 1
+            for k in ks:
+                if rank <= k:
+                    hit[k] += 1.0
+                    ndcg[k] += 1.0 / np.log2(rank + 1.0)
 
     if valid_users == 0:
         return {f"HR@{k}": 0.0 for k in ks} | {f"NDCG@{k}": 0.0 for k in ks}

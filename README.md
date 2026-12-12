@@ -4,8 +4,8 @@
 
 `WebSim` is a Flask-based local recommender-system simulation platform that provides two interaction pages:
 
-- Grid page (`/`): an M x N card layout supporting clicks and pagination; it primarily simulates browser-based web browsing.
-- Swipe page (`/swipe`): vertical swiping (including keyboard up/down keys) to browse recommendations; it primarily simulates short-video browsing on mobile devices.
+- Grid page (`/`): four columns and two rows (8 cards per page) supporting clicks and pagination; it primarily simulates browser-based web browsing.
+- Swipe page (`/swipe`): vertical swiping (including keyboard up/down keys) to browse recommendations; the Like button records a positive interaction and updates the feed.
 
 The service currently supports 3 datasets and 7 recommender models, records per-session exposure/click statistics, and displays ratings and popularity in real time.
 
@@ -49,7 +49,8 @@ The service currently supports 3 datasets and 7 recommender models, records per-
 ## Getting Started: Environment Setup
 
 ```bash
-cd ~/WebSim
+git clone https://github.com/franz-chang/Web_simulation.git
+cd Web_simulation
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -U pip
@@ -71,15 +72,17 @@ By default, the service automatically searches the following directories (each c
 - `../WebSim_Dataset/Amazon_MM_2018/All_Beauty`
 - `../WebSim_Dataset/Amazon_MM_2018/Magazine_Subscriptions`
 
-More dataset matchings are being added continuously.
+The datasets are not stored in this Git repository. For the deployed MovieLens
+models, provide `MM-ML-1M-main` with `ratings.dat`, `movies_details_clean.csv`,
+and `posters/`; set `ML1M_DATASET_DIR` if it is elsewhere. The seven active
+MovieLens model weights are versioned under `artifacts/`.
 
 ## Quick Start
 
 ### 1) Launch Flask Directly
 
 ```bash
-cd ~/WebSim
-PORT=19001 python3 app.py
+ML1M_DATASET_DIR=/path/to/MM-ML-1M-main PORT=19001 python3 app.py
 ```
 
 Then visit:
@@ -91,21 +94,20 @@ Then visit:
 ### 2) Launch the Swipe Page via Script (Recommended)
 
 ```bash
-cd ./WebSim
 ./scripts/run_swipe_page.sh
 ./scripts/stop_swipe_page.sh
 ```
 
 Default addresses:
 
-- `http://127.0.0.1:19002/swipe`
-- `http://127.0.0.1:19002/health`
+- `http://127.0.0.1:19003/swipe`
+- `http://127.0.0.1:19003/health`
 
 Optional environment variables:
 
 ```bash
-HOST=127.0.0.1 PORT=19002 LOG_FILE=web.log OPEN_BROWSER=1 ./scripts/run_swipe_page.sh
-PORT=19002 ./scripts/stop_swipe_page.sh
+HOST=127.0.0.1 PORT=19003 LOG_FILE=web.log OPEN_BROWSER=1 ./scripts/run_swipe_page.sh
+PORT=19003 ./scripts/stop_swipe_page.sh
 ```
 
 Notes:
@@ -121,7 +123,7 @@ Returns the service status, the list of available models for each dataset, and t
 
 ### `GET /api/init?dataset_key=...&model_name=...`
 
-Initializes a session and returns the first screen of random cards (4 by default).
+Initializes a session and returns the first screen of 8 random cards.
 
 ### `POST /api/select`
 
@@ -151,13 +153,48 @@ Cleans up the current session's statistics and history state.
 
 ## Training Models
 
+For MovieLens, training treats ratings of 4 or 5 as positive interactions. Ratings
+of 1–3 are excluded before building user sequences. Model weights trained with
+older versions of `dataset_utils.py` must be retrained to use this rule.
+
+The MovieLens deployment in this directory uses `bert4rec` as its default
+personalized recommender and `poprec` as a popularity baseline. The
+initial screen is sampled from items present in at least one loaded model vocabulary;
+recommendations begin after the first click.
+Its data directory is `../WebSim_Dataset/MM-ML-1M-main`, including
+`movies_details_clean.csv` and `posters/`. The web catalog excludes entries
+without a poster, description, or rating count; model training still uses the
+full positive-interaction sequences.
+
+The seven MovieLens weights were retrained on this dataset on 2026-12-12
+(6,034 users, 3,533 trained items). Their next-item test results use the same
+chronological holdout and are offline metrics, not webpage click rates.
+The results below were produced with Python 3.10 and PyTorch 2.5.1 on a GPU
+server. The committed artifacts also load in the local macOS Python 3.12
+environment used for deployment.
+
+| Model | Epochs | Best epoch | HR@10 | NDCG@10 | HR@20 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| PopRec | n/a | n/a | 0.0400 | 0.0188 | 0.0723 |
+| BPR-MF | 250 | 248 | 0.0318 | 0.0139 | 0.0655 |
+| GRU4Rec | 120 | 34 | 0.1528 | 0.0800 | 0.2284 |
+| BERT4Rec | 250 | 233 | 0.1704 | 0.0885 | 0.2610 |
+| SASRec | 120 | 98 | 0.0421 | 0.0200 | 0.0746 |
+| LightGCN | 120 | 109 | 0.0396 | 0.0186 | 0.0731 |
+| Mult-VAE | 150 | 133 | 0.0631 | 0.0308 | 0.1197 |
+
+PopRec has no trainable epochs. The listed epoch-based models were trained
+longer after the initial 2026-12-12 run, and each artifact stores the checkpoint
+with the best validation HR@10. Extra epochs did not improve test HR@10 for
+every model.
+
 ### Training a Single Model
 
 ```bash
-cd ~/WebSim
-python3 train_sasrec.py   --dataset-dir ~/WebSim_Dataset/MM-ML-1M-main --output-model artifacts/sasrec_ml1m.pt   --epochs 10 --eval-ks 10,20
-python3 train_lightgcn.py --dataset-dir ~/WebSim_Dataset/MM-ML-1M-main --output-model artifacts/lightgcn_ml1m.pt --epochs 30 --eval-ks 10,20
-python3 train_multvae.py  --dataset-dir ~/WebSim_Dataset/MM-ML-1M-main --output-model artifacts/multvae_ml1m.pt  --epochs 30 --eval-ks 10,20
+python train_bert4rec.py \
+  --dataset-dir /path/to/MM-ML-1M-main \
+  --output-model artifacts/bert4rec_ml1m_long250_20261212.pt \
+  --epochs 250 --eval-ks 10,20
 ```
 
 Other training scripts:
@@ -166,11 +203,13 @@ Other training scripts:
 - `train_bprmf.py`
 - `train_gru4rec.py`
 - `train_bert4rec.py`
+- `train_sasrec.py`
+- `train_lightgcn.py`
+- `train_multvae.py`
 
 ### One-Click Training of All Seven Models on Amazon_MM_2018
 
 ```bash
-cd ~/WebSim
 ./scripts/train_amazon_all_beauty_all.sh ~/WebSim_Dataset/Amazon_MM_2018/All_Beauty
 ./scripts/train_amazon_magazine_subscriptions_all.sh ~/WebSim_Dataset/Amazon_MM_2018/Magazine_Subscriptions
 ```
@@ -209,8 +248,9 @@ The number of training epochs for each model can be overridden via environment v
 
 ### Service
 
-- `PORT` (default `19001`; scripts typically use `19002`)
+- `PORT` (default `19001` when running `app.py` directly; scripts use `19003`)
 - `FLASK_SECRET_KEY`
+- `WEBSIM_PYTHON_BIN` (optional service interpreter override; on this server the scripts use `../.venvs/crs-break-moviebot/bin/python`)
 - `WEBSIM_INIT_RANDOM_SEED` (random seed for the initial sampling; default `42`)
 
 ### Model Weight Paths
@@ -229,7 +269,7 @@ The number of training epochs for each model can be overridden via environment v
 
 ## scripts Overview
 
-- `scripts/run_service.sh`: launch the Flask service in the foreground (default port `19002`)
+- `scripts/run_service.sh`: launch the Flask service in the foreground (default port `19003`)
 - `scripts/run_swipe_page.sh`: launch the service in the background, with health checks and optional auto-open browser
 - `scripts/stop_swipe_page.sh`: stop the service on a given port
 - `scripts/quit_service.sh`: alias of `stop_swipe_page.sh`

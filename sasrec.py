@@ -1,3 +1,4 @@
+from __future__ import annotations
 import random
 
 import numpy as np
@@ -87,12 +88,21 @@ class SASRec(nn.Module):
         x = self.item_embedding(seq) + self.position_embedding(positions)
         x = self.dropout(x)
 
-        padding_mask = seq.eq(0)
         causal_mask = torch.triu(
             torch.ones((seq_len, seq_len), dtype=torch.bool, device=seq.device),
             diagonal=1,
         )
-        out = self.transformer(x, mask=causal_mask, src_key_padding_mask=padding_mask)
+        padding_mask = seq.eq(0)
+        attention_mask = causal_mask.unsqueeze(0) | padding_mask.unsqueeze(1)
+        # A left-padded query has no valid earlier keys. Let it attend only to
+        # itself so its output stays finite; valid queries still mask pad keys.
+        pad_rows = torch.arange(seq_len, device=seq.device).view(1, seq_len, 1)
+        pad_columns = torch.arange(seq_len, device=seq.device).view(1, 1, seq_len)
+        attention_mask = attention_mask & ~(
+            padding_mask.unsqueeze(2) & (pad_rows == pad_columns)
+        )
+        attention_mask = attention_mask.repeat_interleave(self.transformer.layers[0].self_attn.num_heads, dim=0)
+        out = self.transformer(x, mask=attention_mask)
         return self.layer_norm(out)
 
     def calculate_loss(self, seq: torch.Tensor, pos: torch.Tensor, neg: torch.Tensor) -> torch.Tensor:
@@ -112,8 +122,9 @@ class SASRec(nn.Module):
     @torch.no_grad()
     def predict_scores(self, seq: torch.Tensor) -> torch.Tensor:
         sequence_output = self.forward(seq)
-        lengths = torch.clamp(seq.ne(0).sum(dim=1) - 1, min=0)
-        final_output = sequence_output[torch.arange(seq.size(0), device=seq.device), lengths]
+        positions = torch.arange(seq.size(1), device=seq.device).unsqueeze(0)
+        last_positions = torch.where(seq.ne(0), positions, 0).max(dim=1).values
+        final_output = sequence_output[torch.arange(seq.size(0), device=seq.device), last_positions]
         scores = torch.matmul(final_output, self.item_embedding.weight.transpose(0, 1))
         scores[:, 0] = -1e9
         return scores

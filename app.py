@@ -1,3 +1,4 @@
+from __future__ import annotations
 import html
 import json
 import math
@@ -12,7 +13,7 @@ from recommender import MovieRecommender
 
 
 BASE_DIR = Path(__file__).resolve().parent
-PAGE_SIZE = 4
+PAGE_SIZE = 8
 TOPK = 200
 
 

@@ -97,26 +97,32 @@ def evaluate(
     ndcg = {k: 0.0 for k in ks}
     valid_users = 0
 
-    for uid, target in user_target.items():
-        history = user_train.get(uid, [])
-        if not history:
-            continue
+    eval_rows = [(user_train[uid][-max_history:], target) for uid, target in user_target.items()
+                 if user_train.get(uid)]
+    for start in range(0, len(eval_rows), 512):
+        chunk = eval_rows[start : start + 512]
+        histories = np.zeros((len(chunk), max_history), dtype=np.int64)
+        lengths = []
+        for row_idx, (history, _) in enumerate(chunk):
+            histories[row_idx, :len(history)] = history
+            lengths.append(len(history))
+        history_t = torch.from_numpy(histories).to(device)
+        profile = model.item_embedding(history_t).sum(dim=1)
+        profile = profile / torch.tensor(lengths, device=device)[:, None]
+        scores_batch = torch.matmul(profile, model.item_embedding.weight.transpose(0, 1)).detach().cpu()
+        scores_batch[:, 0] = -1e9
+        for (history, target), scores in zip(chunk, scores_batch):
+            for item in set(history):
+                if item != target:
+                    scores[item] = -1e9
+            target_score = float(scores[target].item())
+            rank = int((scores > target_score).sum().item()) + 1
+            valid_users += 1
 
-        history = history[-max_history:]
-        history_t = torch.LongTensor(history).to(device)
-        scores = model.item_scores_from_history(history_t).detach().cpu()
-        for item in set(history):
-            if item != target:
-                scores[item] = -1e9
-
-        target_score = float(scores[target].item())
-        rank = int((scores > target_score).sum().item()) + 1
-        valid_users += 1
-
-        for k in ks:
-            if rank <= k:
-                hit[k] += 1.0
-                ndcg[k] += 1.0 / np.log2(rank + 1.0)
+            for k in ks:
+                if rank <= k:
+                    hit[k] += 1.0
+                    ndcg[k] += 1.0 / np.log2(rank + 1.0)
 
     if valid_users == 0:
         return {f"HR@{k}": 0.0 for k in ks} | {f"NDCG@{k}": 0.0 for k in ks}

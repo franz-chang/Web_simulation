@@ -1,4 +1,5 @@
 from __future__ import annotations
+from __future__ import annotations
 
 import numpy as np
 import torch
@@ -80,7 +81,8 @@ class GRU4Rec(nn.Module):
     def predict_scores(self, seq: torch.Tensor) -> torch.Tensor:
         """Return scores for next item prediction based on last non-padding step."""
         logits = self.forward(seq)
-        lengths = torch.clamp(seq.ne(0).sum(dim=1) - 1, min=0)
-        last_logits = logits[torch.arange(seq.size(0), device=seq.device), lengths]
+        positions = torch.arange(seq.size(1), device=seq.device).unsqueeze(0)
+        last_positions = torch.where(seq.ne(0), positions, 0).max(dim=1).values
+        last_logits = logits[torch.arange(seq.size(0), device=seq.device), last_positions]
         last_logits[:, 0] = -1e9
         return last_logits

@@ -1,3 +1,4 @@
+from __future__ import annotations
 import ast
 import gzip
 import json
@@ -17,7 +18,9 @@ def parse_json_or_python_dict(line: str) -> dict[str, Any]:
         return ast.literal_eval(text)
 
 
-def _load_movielens_sequences(ratings_path: Path, min_seq_len: int) -> dict[int, list[int]]:
+def _load_movielens_sequences(
+    ratings_path: Path, min_seq_len: int, min_rating: float = 4.0
+) -> dict[int, list[int]]:
     ratings = pd.read_csv(
         ratings_path,
         sep="::",
@@ -25,6 +28,8 @@ def _load_movielens_sequences(ratings_path: Path, min_seq_len: int) -> dict[int,
         names=["user_id", "movie_id", "rating", "timestamp"],
         encoding="latin-1",
     )
+    # Explicit low ratings are negative feedback, not positive interactions.
+    ratings = ratings[ratings["rating"] >= min_rating]
     ratings = ratings.sort_values(["user_id", "timestamp"])
     user_sequences_raw = ratings.groupby("user_id")["movie_id"].apply(list).to_dict()
     return {int(uid): [int(mid) for mid in seq] for uid, seq in user_sequences_raw.items() if len(seq) >= min_seq_len}
@@ -83,12 +88,14 @@ def _load_amazon_sequences(review_path: Path, min_seq_len: int) -> dict[str, lis
     return user_sequences
 
 
-def load_user_sequences(dataset_source: str | Path, min_seq_len: int = 5) -> dict[Any, list[Any]]:
+def load_user_sequences(
+    dataset_source: str | Path, min_seq_len: int = 5, min_rating: float = 4.0
+) -> dict[Any, list[Any]]:
     source = Path(dataset_source)
 
     if source.is_file():
         if source.name == "ratings.dat":
-            return _load_movielens_sequences(source, min_seq_len=min_seq_len)
+            return _load_movielens_sequences(source, min_seq_len=min_seq_len, min_rating=min_rating)
         raise FileNotFoundError(f"Unsupported source file: {source}")
 
     if not source.exists():
@@ -96,7 +103,7 @@ def load_user_sequences(dataset_source: str | Path, min_seq_len: int = 5) -> dic
 
     ratings_path = source / "ratings.dat"
     if ratings_path.exists():
-        return _load_movielens_sequences(ratings_path, min_seq_len=min_seq_len)
+        return _load_movielens_sequences(ratings_path, min_seq_len=min_seq_len, min_rating=min_rating)
 
     review_path = _find_amazon_review_file(source)
     return _load_amazon_sequences(review_path, min_seq_len=min_seq_len)

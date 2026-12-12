@@ -2,6 +2,7 @@
 .DS_Store
 __pycache__/
 *.pyc
+.venv/
 
 # Runtime logs
 *.log
@@ -10,3 +11,4 @@ web.log
 
 # Training artifacts (large binaries)
 artifacts/*.pt
+artifacts/backups/*.pt

@@ -3,6 +3,7 @@ const algoSelect = document.getElementById("algoSelect");
 const resetBtn = document.getElementById("resetBtn");
 const upBtn = document.getElementById("upBtn");
 const downBtn = document.getElementById("downBtn");
+const likeBtn = document.getElementById("likeBtn");
 const statusText = document.getElementById("statusText");
 const swipeCard = document.getElementById("swipeCard");
 const swipePoster = document.getElementById("swipePoster");
@@ -17,6 +18,8 @@ const feedState = {
   cursor: -1,
   queue: [],
   loading: false,
+  personalized: false,
+  hasNext: false,
 };
 
 function clip(text, maxLen = 160) {
@@ -115,6 +118,7 @@ function applyAvailableDatasets(datasets, selectedDataset) {
 function syncButtons() {
   upBtn.disabled = feedState.loading || feedState.cursor <= 0;
   downBtn.disabled = feedState.loading || feedState.cursor < 0;
+  likeBtn.disabled = feedState.loading || feedState.cursor < 0;
   resetBtn.disabled = feedState.loading;
   syncMeta();
 }
@@ -170,6 +174,8 @@ async function initFeed() {
     feedState.history = [];
     feedState.queue = [];
     feedState.cursor = -1;
+    feedState.personalized = false;
+    feedState.hasNext = false;
 
     if (cards.length > 0) {
       feedState.history.push(cards[0]);
@@ -202,37 +208,74 @@ function moveUp() {
   syncButtons();
 }
 
-async function requestMoreByCurrentCard() {
+function unseenCards(cards) {
+  const seen = new Set(feedState.history.map((card) => String(card.id || "")));
+  return dedupeCards(cards).filter((card) => !seen.has(String(card.id || "")));
+}
+
+async function likeCurrentCard() {
+  if (feedState.loading) return;
   const card = currentCard();
-  if (!card) return null;
+  if (!card) return;
+
+  feedState.loading = true;
+  syncButtons();
+  statusText.textContent = `Updating recommendations from ${card.title}...`;
 
   const modelName = algoSelect.value;
   const datasetKey = datasetSelect.value;
 
-  const data = await fetchJSON("/api/select", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      movie_id: String(card.id || ""),
-      model_name: modelName,
-      dataset_key: datasetKey,
-    }),
-  });
+  try {
+    const data = await fetchJSON("/api/select", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        movie_id: String(card.id || ""),
+        model_name: modelName,
+        dataset_key: datasetKey,
+      }),
+    });
+    applyAvailableDatasets(data.available_datasets, data.dataset_key);
+    applyAvailableModels(data.available_models, data.model_name);
+    feedState.history = feedState.history.slice(0, feedState.cursor + 1);
+    feedState.personalized = true;
+    feedState.hasNext = Boolean(data.has_next);
+    feedState.queue = unseenCards(data.cards);
+    statusText.textContent = `Liked ${card.title}. Swipe down to see updated recommendations.`;
+  } catch (err) {
+    statusText.textContent = `Could not update recommendations: ${err.message}`;
+  } finally {
+    feedState.loading = false;
+    syncButtons();
+  }
+}
 
-  applyAvailableDatasets(data.available_datasets, data.dataset_key);
-  applyAvailableModels(data.available_models, data.model_name);
-
-  const candidates = dedupeCards(data.cards);
-  if (candidates.length === 0) {
-    return { data, nextCard: null };
+async function loadMoreCards() {
+  const datasetKey = datasetSelect.value;
+  if (!feedState.personalized) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const data = await fetchJSON(
+        `/api/init?dataset_key=${encodeURIComponent(datasetKey)}&model_name=${encodeURIComponent(algoSelect.value)}`
+      );
+      applyAvailableDatasets(data.available_datasets, data.dataset_key);
+      applyAvailableModels(data.available_models, data.model_name);
+      const cards = unseenCards(data.cards);
+      if (cards.length > 0) return cards;
+    }
+    return [];
   }
 
-  let pickIdx = candidates.findIndex((x) => String(x.id || "") !== String(card.id || ""));
-  if (pickIdx < 0) pickIdx = 0;
-
-  const nextCard = candidates[pickIdx];
-  const queue = candidates.filter((_, idx) => idx !== pickIdx);
-  return { data, nextCard, queue };
+  while (feedState.hasNext) {
+    const data = await fetchJSON("/api/next", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dataset_key: datasetKey }),
+    });
+    feedState.hasNext = Boolean(data.has_next);
+    const cards = unseenCards(data.cards);
+    if (cards.length > 0) return cards;
+  }
+  return [];
 }
 
 async function moveDown() {
@@ -264,24 +307,21 @@ async function moveDown() {
 
   feedState.loading = true;
   syncButtons();
-  statusText.textContent = "Loading the next item from the current context...";
+  statusText.textContent = "Loading more movies...";
 
   try {
-    const result = await requestMoreByCurrentCard();
-    const data = result?.data;
-    if (!result || !result.nextCard) {
-      statusText.textContent = (data && data.message) || 'No more recommendations are available. Use "Random Reset" to continue.';
+    const cards = await loadMoreCards();
+    if (cards.length === 0) {
+      statusText.textContent = 'No more movies are available. Use "Random Reset" to continue.';
       return;
     }
 
-    feedState.history.push(result.nextCard);
+    feedState.history.push(cards[0]);
     feedState.cursor = feedState.history.length - 1;
-    feedState.queue = result.queue || [];
-    renderCard(result.nextCard, true);
+    feedState.queue = cards.slice(1);
+    renderCard(cards[0], true);
 
-    const showDataset = (data && (data.dataset_label || datasetLabel(data.dataset_key))) || datasetLabel(datasetSelect.value);
-    const showModel = (data && modelLabel(data.model_name)) || modelLabel(algoSelect.value);
-    statusText.textContent = `${showDataset} / ${showModel} swiped down to item ${feedState.cursor + 1}.`;
+    statusText.textContent = `${datasetLabel(datasetSelect.value)} / ${modelLabel(algoSelect.value)} swiped down to item ${feedState.cursor + 1}.`;
   } catch (err) {
     statusText.textContent = `Swipe-down failed: ${err.message}`;
   } finally {
@@ -292,6 +332,7 @@ async function moveDown() {
 
 upBtn.addEventListener("click", moveUp);
 downBtn.addEventListener("click", moveDown);
+likeBtn.addEventListener("click", likeCurrentCard);
 resetBtn.addEventListener("click", initFeed);
 datasetSelect.addEventListener("change", initFeed);
 algoSelect.addEventListener("change", initFeed);

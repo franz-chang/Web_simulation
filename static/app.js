@@ -220,7 +220,7 @@ async function initPage() {
   if ((data.available_models || []).length === 0) {
     statusText.textContent = `${data.dataset_label || datasetLabel(data.dataset_key)} currently has no available model, so random samples are shown.`;
   } else {
-    statusText.textContent = `${data.dataset_label || datasetLabel(data.dataset_key)}: loaded 4 initial random samples (current model: ${modelLabel(data.model_name)}).`;
+    statusText.textContent = `${data.dataset_label || datasetLabel(data.dataset_key)}: loaded ${data.cards.length} initial random samples (current model: ${modelLabel(data.model_name)}).`;
   }
 }
 
@@ -246,7 +246,7 @@ async function selectMovie(movieId) {
   renderCards(data.cards);
 
   nextBtn.disabled = !data.has_next;
-  statusText.textContent = `${data.dataset_label || datasetLabel(data.dataset_key)} / ${modelLabel(data.model_name)} page ${data.page} recommendations (4 items per page).`;
+  statusText.textContent = `${data.dataset_label || datasetLabel(data.dataset_key)} / ${modelLabel(data.model_name)} page ${data.page} recommendations (${data.cards.length} items).`;
 }
 
 async function nextPage() {
@@ -268,7 +268,7 @@ async function nextPage() {
 
   nextBtn.disabled = !data.has_next;
   statusText.textContent = data.cards.length
-    ? `${data.dataset_label || datasetLabel(data.dataset_key)} / ${modelLabel(data.model_name)} page ${data.page} recommendations (4 items per page).`
+    ? `${data.dataset_label || datasetLabel(data.dataset_key)} / ${modelLabel(data.model_name)} page ${data.page} recommendations (${data.cards.length} items).`
     : (data.message || "No more recommendations are available.");
 }
 

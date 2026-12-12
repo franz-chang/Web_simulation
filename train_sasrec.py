@@ -62,31 +62,36 @@ def evaluate(
     ndcg = {k: 0.0 for k in ks}
     valid_users = 0
 
+    eval_rows = []
     for uid, history in user_train.items():
         target = user_target.get(uid, 0)
         if target <= 0 or not history:
             continue
+        eval_rows.append((history, target))
 
-        seq = np.zeros(max_len, dtype=np.int64)
-        recent = history[-max_len:]
-        seq[-len(recent) :] = recent
-        seq_tensor = torch.LongTensor(seq).unsqueeze(0).to(device)
+    for start in range(0, len(eval_rows), 256):
+        chunk = eval_rows[start : start + 256]
+        seq_batch = np.zeros((len(chunk), max_len), dtype=np.int64)
+        for row_idx, (history, _) in enumerate(chunk):
+            recent = history[-max_len:]
+            seq_batch[row_idx, -len(recent) :] = recent
+        scores_batch = model.predict_scores(torch.LongTensor(seq_batch).to(device)).detach().cpu()
 
-        scores = model.predict_scores(seq_tensor)[0].detach().cpu()
-        seen = set(history)
-        if target in seen:
-            seen.remove(target)
-        if seen:
-            scores[list(seen)] = -1e9
+        for (history, target), scores in zip(chunk, scores_batch):
+            seen = set(history)
+            if target in seen:
+                seen.remove(target)
+            if seen:
+                scores[list(seen)] = -1e9
 
-        target_score = float(scores[target].item())
-        rank = int((scores > target_score).sum().item()) + 1
-        valid_users += 1
+            target_score = float(scores[target].item())
+            rank = int((scores > target_score).sum().item()) + 1
+            valid_users += 1
 
-        for k in ks:
-            if rank <= k:
-                hit[k] += 1.0
-                ndcg[k] += 1.0 / np.log2(rank + 1.0)
+            for k in ks:
+                if rank <= k:
+                    hit[k] += 1.0
+                    ndcg[k] += 1.0 / np.log2(rank + 1.0)
 
     if valid_users == 0:
         return {f"HR@{k}": 0.0 for k in ks} | {f"NDCG@{k}": 0.0 for k in ks}

@@ -1,3 +1,4 @@
+from __future__ import annotations
 import ast
 import gzip
 import html
@@ -89,6 +90,14 @@ class MovieCatalog:
         self._last_random_ids: tuple[str, ...] | None = None
         self.movies = self._load_movies()
         self.movie_ids = list(self.movies.keys())
+        if self.dataset_key == "ml1m" and (self.dataset_dir / "movies_details_clean.csv").exists():
+            self.movie_ids = [
+                mid for mid in self.movie_ids
+                if int(self.movies[mid].get("rating_count", 0)) > 0
+                and self.movies[mid].get("description") not in (None, "", "No description")
+                and self.poster_path(mid) is not None
+            ]
+        self._movie_id_set = set(self.movie_ids)
 
     @staticmethod
     def _parse_json_or_python_dict(line: str) -> dict[str, Any]:
@@ -240,12 +249,16 @@ class MovieCatalog:
             if self.item_whitelist is not None and movie_id not in self.item_whitelist:
                 continue
 
-            title = self._resolve_display_title(
-                row.get("Title", ""),
-                text_sources=(row.get("Overview", ""),),
-                brand_sources=(row.get("Directors", ""), row.get("Actors", "")),
-                default=f"Item {movie_id}",
-            )
+            raw_title = self._safe_text(row.get("Title", ""))
+            if self.dataset_key == "ml1m" and raw_title and not self._is_bad_title(raw_title):
+                title = raw_title
+            else:
+                title = self._resolve_display_title(
+                    row.get("Title", ""),
+                    text_sources=(row.get("Overview", ""),),
+                    brand_sources=(row.get("Directors", ""), row.get("Actors", "")),
+                    default=f"Item {movie_id}",
+                )
             overview = self._safe_text(row.get("Overview", ""))
             genres = self._safe_text(row.get("Genres", ""))
             poster = self._safe_text(row.get("Poster Path", ""))
@@ -369,7 +382,7 @@ class MovieCatalog:
         return ids
 
     def has_movie(self, movie_id: str) -> bool:
-        return movie_id in self.movies
+        return movie_id in self._movie_id_set
 
     def movie_card(self, movie_id: str) -> dict[str, Any]:
         info = self.movies.get(movie_id, {})
@@ -807,6 +820,10 @@ class MovieRecommender:
         return sorted(self.engines.keys())
 
     def default_model(self) -> str:
+        if "bert4rec" in self.engines:
+            return "bert4rec"
+        if "gru4rec" in self.engines:
+            return "gru4rec"
         if "sasrec" in self.engines:
             return "sasrec"
         models = self.available_models()
@@ -840,9 +857,13 @@ class MovieRecommender:
         if engine is None:
             return self.random_movie_ids(min(topk, len(self.catalog.movie_ids)))
 
-        rec_ids = engine.recommend(history_movie_ids, topk=topk)
+        # Fetch beyond the page limit because some trained items have no poster
+        # or usable metadata and are excluded from the web catalog.
+        unavailable_count = max(0, len(engine.item2idx) - len(self.catalog.movie_ids))
+        candidate_count = min(len(engine.item2idx), topk + unavailable_count + len(history_movie_ids))
+        rec_ids = engine.recommend(history_movie_ids, topk=candidate_count)
         rec_ids = [mid for mid in rec_ids if self.catalog.has_movie(mid)]
-        rec_ids = self._unique_keep_order(rec_ids)
+        rec_ids = self._unique_keep_order(rec_ids)[:topk]
         if not rec_ids:
             return self.random_movie_ids(min(topk, len(self.catalog.movie_ids)))
         return rec_ids

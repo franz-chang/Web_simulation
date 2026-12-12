@@ -6,21 +6,29 @@ PROJECT_ROOT="$(CDPATH= cd -- "${SCRIPT_DIR}/.." && pwd -P)"
 cd "${PROJECT_ROOT}"
 
 HOST="${HOST:-127.0.0.1}"
-PORT="${PORT:-19002}"
+PORT="${PORT:-19003}"
 URL="http://${HOST}:${PORT}/swipe"
 HEALTH_URL="http://${HOST}:${PORT}/health"
 LOG_FILE="${LOG_FILE:-${PROJECT_ROOT}/web.log}"
 OPEN_BROWSER="${OPEN_BROWSER:-1}"
 OPEN_BROWSER_NORMALIZED="$(printf '%s' "${OPEN_BROWSER}" | tr '[:upper:]' '[:lower:]')"
+source "${SCRIPT_DIR}/service_process.sh"
 
 if [[ "${LOG_FILE}" != /* ]]; then
   LOG_FILE="${PROJECT_ROOT}/${LOG_FILE}"
 fi
 
-if lsof -tiTCP:"${PORT}" -sTCP:LISTEN >/dev/null 2>&1; then
+if [[ -n "$(websim_port_pids)" && -z "$(websim_owned_pids)" ]]; then
+  echo "[ERROR] Port ${PORT} is occupied by a different service" >&2
+  exit 1
+elif [[ -n "$(websim_owned_pids)" ]]; then
   echo "[INFO] WebSim service already running on ${HOST}:${PORT}"
 else
-  if [ -x "/opt/anaconda3/bin/python3" ]; then
+  if [ -n "${WEBSIM_PYTHON_BIN:-}" ]; then
+    PYTHON_BIN="${WEBSIM_PYTHON_BIN}"
+  elif [ -x "${PROJECT_ROOT}/../.venvs/crs-break-moviebot/bin/python" ]; then
+    PYTHON_BIN="${PROJECT_ROOT}/../.venvs/crs-break-moviebot/bin/python"
+  elif [ -x "/opt/anaconda3/bin/python3" ]; then
     PYTHON_BIN="/opt/anaconda3/bin/python3"
   else
     PYTHON_BIN="$(command -v python3)"
