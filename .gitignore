@@ -12,3 +12,9 @@ web.log
 # Training artifacts (large binaries)
 artifacts/*.pt
 artifacts/backups/*.pt
+
+# Local experiment data
+instance/
+*.sqlite3*
+.env
+*.jsonl

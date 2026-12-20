@@ -448,6 +448,18 @@ class _BaseEngine:
         return normalize_item_id(raw_item)
 
 
+    @staticmethod
+    def _rank(scores: torch.Tensor, seen: list[int], topk: int) -> list[int]:
+        """Reject numerical failure. Never return pad or a seen item to fill a short slate."""
+        if scores.ndim != 1 or not torch.isfinite(scores[1:]).all():
+            raise ValueError("Non-finite or invalid recommendation scores")
+        scores = scores.clone()
+        scores[0] = -torch.inf
+        scores[list(set(seen))] = -torch.inf
+        count = min(max(0, topk), int(torch.isfinite(scores).sum().item()))
+        return torch.topk(scores, count).indices.tolist() if count else []
+
+
 class SASRecEngine(_BaseEngine):
     def __init__(self, artifact_path: str):
         super().__init__()
@@ -456,6 +468,7 @@ class SASRecEngine(_BaseEngine):
         self.item2idx = artifact["item2idx"]
         self.idx2item = artifact["idx2item"]
         self.max_len = int(config["max_len"])
+        self.history_limited = config.get("history_method") == "causal_full_softmax"
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
         self.model = SASRec(
@@ -471,6 +484,8 @@ class SASRecEngine(_BaseEngine):
 
     def recommend(self, history_movie_ids: list[str], topk: int) -> list[str]:
         mapped_history = []
+        if self.history_limited:
+            history_movie_ids = history_movie_ids[-self.max_len:]
         for mid in history_movie_ids:
             idx = self._to_item_index(mid)
             if idx is not None:
@@ -485,17 +500,8 @@ class SASRecEngine(_BaseEngine):
         seq_tensor = torch.LongTensor(seq).unsqueeze(0).to(self.device)
         with torch.no_grad():
             scores = self.model.predict_scores(seq_tensor)[0]
-        for item_idx in set(mapped_history):
-            scores[item_idx] = -1e9
-
-        k = min(topk, len(self.idx2item) - 1)
-        top_indices = torch.topk(scores, k=k).indices.tolist()
-        rec_movie_ids = []
-        for item_idx in top_indices:
-            if item_idx <= 0:
-                continue
-            rec_movie_ids.append(self._to_item_id(self.idx2item[item_idx]))
-        return rec_movie_ids
+        indices = self._rank(scores, mapped_history, topk)
+        return [self._to_item_id(self.idx2item[i]) for i in indices]
 
 
 class LightGCNEngine(_BaseEngine):
@@ -506,11 +512,19 @@ class LightGCNEngine(_BaseEngine):
         self.item2idx = artifact["item2idx"]
         self.idx2item = artifact["idx2item"]
         self.max_history = int(config.get("max_history", 50))
+        # New checkpoints store the selected normalized item matrix.
+        # Older bundles retain the existing equal-weight history score.
+        self.history_decay = float(config.get("history_decay", 1.0))
+        self.history_limited = "history_method" in config
+        if not 0.0 < self.history_decay <= 1.0:
+            raise ValueError("Expected history_decay in (0, 1]")
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self.item_embeddings = artifact["final_item_embeddings"].to(self.device)
 
     def recommend(self, history_movie_ids: list[str], topk: int) -> list[str]:
         mapped_history = []
+        if self.history_limited:
+            history_movie_ids = history_movie_ids[-self.max_history:]
         for mid in history_movie_ids:
             idx = self._to_item_index(mid)
             if idx is not None:
@@ -521,20 +535,14 @@ class LightGCNEngine(_BaseEngine):
 
         hist_tensor = torch.LongTensor(mapped_history).to(self.device)
         with torch.no_grad():
-            user_emb = self.item_embeddings[hist_tensor].mean(dim=0, keepdim=True)
+            vectors = self.item_embeddings[hist_tensor]
+            ages = torch.arange(len(mapped_history) - 1, -1, -1,
+                                device=self.device, dtype=vectors.dtype)
+            weights = self.history_decay ** ages
+            user_emb = (vectors * weights[:, None]).sum(0, keepdim=True) / weights.sum()
             scores = torch.matmul(user_emb, self.item_embeddings.transpose(0, 1))[0]
-            scores[0] = -1e9
-            for item_idx in set(mapped_history):
-                scores[item_idx] = -1e9
-
-        k = min(topk, len(self.idx2item) - 1)
-        top_indices = torch.topk(scores, k=k).indices.tolist()
-        rec_movie_ids = []
-        for item_idx in top_indices:
-            if item_idx <= 0:
-                continue
-            rec_movie_ids.append(self._to_item_id(self.idx2item[item_idx]))
-        return rec_movie_ids
+        indices = self._rank(scores, mapped_history, topk)
+        return [self._to_item_id(self.idx2item[i]) for i in indices]
 
 
 class MultVAEEngine(_BaseEngine):
@@ -851,7 +859,9 @@ class MovieRecommender:
             unique_ids.append(mid)
         return unique_ids
 
-    def recommend_ids(self, history_movie_ids: list[str], model_name: str, topk: int = 200) -> list[str]:
+    def recommend_ids(self, history_movie_ids: list[str], model_name: str, topk: int = 200, *, strict: bool = False) -> list[str]:
+        if strict and str(model_name).strip().lower() not in self.engines:
+            raise ValueError(f"Requested recommender is unavailable: {model_name}")
         model_name = self.normalize_model_name(model_name)
         engine = self.engines.get(model_name)
         if engine is None:
@@ -864,6 +874,8 @@ class MovieRecommender:
         rec_ids = engine.recommend(history_movie_ids, topk=candidate_count)
         rec_ids = [mid for mid in rec_ids if self.catalog.has_movie(mid)]
         rec_ids = self._unique_keep_order(rec_ids)[:topk]
+        if strict and len(rec_ids) < topk:
+            raise ValueError(f"{model_name} returned {len(rec_ids)} of {topk} requested candidates")
         if not rec_ids:
             return self.random_movie_ids(min(topk, len(self.catalog.movie_ids)))
         return rec_ids

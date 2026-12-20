@@ -1,7 +1,7 @@
 from __future__ import annotations
 import html
 import json
-import math
+import experiment as ex
 import os
 import secrets
 from datetime import datetime, timezone
@@ -13,8 +13,6 @@ from recommender import MovieRecommender
 
 
 BASE_DIR = Path(__file__).resolve().parent
-PAGE_SIZE = 8
-TOPK = 200
 
 
 def first_existing_path(candidates: list[Path]) -> Path:
@@ -46,7 +44,7 @@ DEFAULT_ML1M_DIR = first_existing_path(
     [
         BASE_DIR.parent / "WebSim_Dataset" / "MM-ML-1M-main",
         BASE_DIR / "Dataset" / "MM-ML-1M-main",
-        Path("/Users/chongzhang/ml1m_sasrec_web/Dataset/MM-ML-1M-main"),
+        Path.home() / "ml1m_sasrec_web/Dataset/MM-ML-1M-main",
     ]
 )
 DEFAULT_AMAZON_MM_2018_ROOT = first_existing_path(
@@ -108,7 +106,9 @@ DATASET_CONFIGS = {
     },
     "amazon_all_beauty": {
         "label": "Amazon All Beauty",
-        "dataset_dir": os.getenv("AMAZON_ALL_BEAUTY_DATASET_DIR", str(DEFAULT_AMAZON_ALL_BEAUTY_DIR)),
+        "dataset_dir": os.getenv(
+            "AMAZON_ALL_BEAUTY_DATASET_DIR", str(DEFAULT_AMAZON_ALL_BEAUTY_DIR)
+        ),
         "models": {
             "sasrec": first_env_or_default(
                 ["SASREC_AMAZON_ALL_BEAUTY_MODEL_PATH"],
@@ -153,11 +153,15 @@ DATASET_CONFIGS = {
             ),
             "lightgcn": first_env_or_default(
                 ["LIGHTGCN_AMAZON_MAGAZINE_SUBSCRIPTIONS_MODEL_PATH"],
-                str(BASE_DIR / "artifacts" / "lightgcn_amazon_magazine_subscriptions.pt"),
+                str(
+                    BASE_DIR / "artifacts" / "lightgcn_amazon_magazine_subscriptions.pt"
+                ),
             ),
             "multvae": first_env_or_default(
                 ["MULTVAE_AMAZON_MAGAZINE_SUBSCRIPTIONS_MODEL_PATH"],
-                str(BASE_DIR / "artifacts" / "multvae_amazon_magazine_subscriptions.pt"),
+                str(
+                    BASE_DIR / "artifacts" / "multvae_amazon_magazine_subscriptions.pt"
+                ),
             ),
             "poprec": first_env_or_default(
                 ["POPREC_AMAZON_MAGAZINE_SUBSCRIPTIONS_MODEL_PATH"],
@@ -169,11 +173,15 @@ DATASET_CONFIGS = {
             ),
             "gru4rec": first_env_or_default(
                 ["GRU4REC_AMAZON_MAGAZINE_SUBSCRIPTIONS_MODEL_PATH"],
-                str(BASE_DIR / "artifacts" / "gru4rec_amazon_magazine_subscriptions.pt"),
+                str(
+                    BASE_DIR / "artifacts" / "gru4rec_amazon_magazine_subscriptions.pt"
+                ),
             ),
             "bert4rec": first_env_or_default(
                 ["BERT4REC_AMAZON_MAGAZINE_SUBSCRIPTIONS_MODEL_PATH"],
-                str(BASE_DIR / "artifacts" / "bert4rec_amazon_magazine_subscriptions.pt"),
+                str(
+                    BASE_DIR / "artifacts" / "bert4rec_amazon_magazine_subscriptions.pt"
+                ),
             ),
         },
     },
@@ -186,7 +194,7 @@ app = Flask(__name__, template_folder="templates", static_folder="static")
 app.secret_key = os.getenv("FLASK_SECRET_KEY", secrets.token_hex(16))
 
 recommenders: dict[str, MovieRecommender] = {}
-simulation_stats_store: dict[str, dict[str, dict[str, int]]] = {}
+
 simulation_comment_likes_store: dict[str, dict[str, int]] = {}
 
 COMMENTS_STORE_PATH = BASE_DIR / "artifacts" / "item_comments.json"
@@ -237,10 +245,17 @@ def _load_comment_records() -> list[dict[str, str]]:
         if raw_dataset_key in DATASET_CONFIGS:
             dataset_key = raw_dataset_key
         else:
-            dataset_key = DEFAULT_DATASET_KEY if DEFAULT_DATASET_KEY in DATASET_CONFIGS else "ml1m"
+            dataset_key = (
+                DEFAULT_DATASET_KEY
+                if DEFAULT_DATASET_KEY in DATASET_CONFIGS
+                else "ml1m"
+            )
         item_id = str(row.get("item_id", "")).strip()
         text = normalize_comment_text(row.get("text", ""))
-        created_at = str(row.get("created_at", "")).strip() or datetime.now(timezone.utc).isoformat()
+        created_at = (
+            str(row.get("created_at", "")).strip()
+            or datetime.now(timezone.utc).isoformat()
+        )
         simulation_id = str(row.get("simulation_id", "")).strip()
         if not comment_id or not item_id or not text:
             continue
@@ -260,7 +275,9 @@ def _load_comment_records() -> list[dict[str, str]]:
 def _save_comment_records() -> None:
     COMMENTS_STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
     payload = {"version": 1, "comments": comment_records}
-    COMMENTS_STORE_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    COMMENTS_STORE_PATH.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
 
 def _index_comment_records(records: list[dict[str, str]]) -> dict[str, dict[str, str]]:
@@ -321,6 +338,9 @@ def get_recommender(dataset_key: str) -> MovieRecommender:
         gru4rec_artifact_path=models.get("gru4rec"),
         bert4rec_artifact_path=models.get("bert4rec"),
     )
+    recommender.model_digests = {
+        name: ex.sha(models[name]) for name in recommender.engines
+    }
     recommenders[key] = recommender
     return recommender
 
@@ -337,59 +357,18 @@ def unique_keep_order(item_ids: list[str]) -> list[str]:
     return unique_ids
 
 
-def _fresh_simulation_stats() -> dict[str, dict[str, int]]:
-    return {"impressions": {}, "clicks": {}}
-
-
-def _pop_simulation_stats(simulation_id: str | None) -> None:
-    if simulation_id:
-        simulation_stats_store.pop(str(simulation_id), None)
-
-
 def _pop_comment_likes(simulation_id: str | None) -> None:
     if simulation_id:
         simulation_comment_likes_store.pop(str(simulation_id), None)
 
 
-def reset_simulation_stats() -> str:
-    old_simulation_id = session.get("simulation_id")
-    _pop_simulation_stats(old_simulation_id)
-    _pop_comment_likes(old_simulation_id)
-    simulation_id = secrets.token_hex(12)
-    session["simulation_id"] = simulation_id
-    simulation_stats_store[simulation_id] = _fresh_simulation_stats()
-    simulation_comment_likes_store[simulation_id] = _fresh_comment_likes()
-    return simulation_id
-
-
-def get_simulation_stats(create: bool = False) -> dict[str, dict[str, int]]:
-    simulation_id = str(session.get("simulation_id", "") or "")
-    if not simulation_id and create:
-        simulation_id = reset_simulation_stats()
-    if not simulation_id:
-        return _fresh_simulation_stats()
-    return simulation_stats_store.setdefault(simulation_id, _fresh_simulation_stats())
-
-
 def get_comment_likes(create: bool = False) -> dict[str, int]:
     simulation_id = str(session.get("simulation_id", "") or "")
-    if not simulation_id and create:
-        simulation_id = reset_simulation_stats()
     if not simulation_id:
         return _fresh_comment_likes()
-    return simulation_comment_likes_store.setdefault(simulation_id, _fresh_comment_likes())
-
-
-def clear_simulation_state() -> None:
-    old_simulation_id = session.get("simulation_id")
-    _pop_simulation_stats(old_simulation_id)
-    _pop_comment_likes(old_simulation_id)
-    session.pop("simulation_id", None)
-    session["history"] = []
-    session["rec_ids"] = []
-    session["page_idx"] = 0
-    session.pop("model_name", None)
-    session.pop("dataset_key", None)
+    return simulation_comment_likes_store.setdefault(
+        simulation_id, _fresh_comment_likes()
+    )
 
 
 def _serialize_comment_record(
@@ -403,7 +382,9 @@ def _serialize_comment_record(
         "text": str(row.get("text", "")),
         "created_at": str(row.get("created_at", "")),
         "like_count": int(like_counts.get(comment_id, 0)),
-        "is_current_simulation": bool(simulation_id and str(row.get("simulation_id", "")) == simulation_id),
+        "is_current_simulation": bool(
+            simulation_id and str(row.get("simulation_id", "")) == simulation_id
+        ),
     }
 
 
@@ -414,8 +395,12 @@ def list_comments_for_items(
     include_history_comments: bool,
 ) -> dict[str, list[dict[str, str | int | bool]]]:
     clean_dataset_key = normalize_dataset_key(dataset_key)
-    clean_item_ids = unique_keep_order([str(x).strip() for x in item_ids if str(x).strip()])
-    out: dict[str, list[dict[str, str | int | bool]]] = {item_id: [] for item_id in clean_item_ids}
+    clean_item_ids = unique_keep_order(
+        [str(x).strip() for x in item_ids if str(x).strip()]
+    )
+    out: dict[str, list[dict[str, str | int | bool]]] = {
+        item_id: [] for item_id in clean_item_ids
+    }
     if not clean_item_ids:
         return out
 
@@ -428,10 +413,15 @@ def list_comments_for_items(
         row_item_id = str(row.get("item_id", ""))
         if row_dataset_key != clean_dataset_key or row_item_id not in target_item_ids:
             continue
-        if not include_history_comments and str(row.get("simulation_id", "")) != simulation_id:
+        if (
+            not include_history_comments
+            and str(row.get("simulation_id", "")) != simulation_id
+        ):
             continue
         out.setdefault(row_item_id, []).append(
-            _serialize_comment_record(row, like_counts=like_counts, simulation_id=simulation_id)
+            _serialize_comment_record(
+                row, like_counts=like_counts, simulation_id=simulation_id
+            )
         )
 
     for item_id in clean_item_ids:
@@ -455,81 +445,14 @@ def attach_comments_to_cards(
     return out
 
 
-def record_card_impressions(cards: list[dict]) -> None:
-    stats = get_simulation_stats(create=True)
-    impressions = stats["impressions"]
-    for item_id in unique_keep_order([str(card.get("id", "")).strip() for card in cards]):
-        if not item_id:
-            continue
-        impressions[item_id] = int(impressions.get(item_id, 0)) + 1
-
-
-def record_item_click(item_id: str) -> None:
-    clean_id = str(item_id or "").strip()
-    if not clean_id:
-        return
-    stats = get_simulation_stats(create=True)
-    clicks = stats["clicks"]
-    clicks[clean_id] = int(clicks.get(clean_id, 0)) + 1
-
-
-def enrich_cards(cards: list[dict], *, track_impressions: bool) -> list[dict]:
-    cards = [dict(card) for card in cards]
-    if track_impressions and cards:
-        record_card_impressions(cards)
-
-    stats = get_simulation_stats(create=track_impressions)
-    impressions = stats.get("impressions", {})
-    clicks = stats.get("clicks", {})
-    out: list[dict] = []
-    for card in cards:
-        item_id = str(card.get("id", "")).strip()
-        rating_value = float(card.get("rating_value", 0.0) or 0.0)
-        rating_value = max(0.0, min(5.0, rating_value))
-        rating_count = int(card.get("rating_count", 0) or 0)
-        impression_count = int(impressions.get(item_id, 0))
-        click_count = int(clicks.get(item_id, 0))
-
-        # Heat combines:
-        # 1) global popularity baseline from rating_count (log-scaled),
-        # 2) session interaction increments from impressions/clicks.
-        if rating_count > 0:
-            base_heat = int(round(min(90.0, math.log10(rating_count + 1.0) * 30.0)))
-        else:
-            base_heat = 0
-        interaction_heat = min(60, impression_count * 2 + click_count * 10)
-        heat_celsius = max(0, min(150, base_heat + interaction_heat))
-
-        card["rating_value"] = rating_value
-        card["rating_label"] = f"{rating_value:.1f}"
-        card["rating_percent"] = max(0.0, min(100.0, rating_value / 5.0 * 100.0))
-        card["rating_count"] = rating_count
-        card["heat_celsius"] = heat_celsius
-        card["heat_label"] = f"{heat_celsius}\u00b0C"
-        card["heat_base"] = base_heat
-        card["heat_interaction"] = interaction_heat
-        card["heat_clicks"] = click_count
-        card["heat_impressions"] = impression_count
-        out.append(card)
-    return out
-
-
-def paginate_cards(recommender: MovieRecommender, item_ids: list[str], page_idx: int) -> list[dict]:
-    item_ids = unique_keep_order(item_ids)
-    start = page_idx * PAGE_SIZE
-    end = start + PAGE_SIZE
-    page_ids = item_ids[start:end]
-    return [recommender.movie_card(mid) for mid in page_ids]
-
-
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("measured_grid.html")
 
 
 @app.route("/swipe")
 def swipe():
-    return render_template("swipe.html")
+    return render_template("measured_swipe.html")
 
 
 @app.route("/health")
@@ -560,193 +483,300 @@ def health():
     )
 
 
-@app.route("/api/init", methods=["GET"])
+app.config.update(
+    TRACE_DB=os.environ.get(
+        "WEBSIM_TRACE_DB", str(BASE_DIR / "instance" / "traces.sqlite3")
+    ),
+    PANEL_ROOT=os.environ.get("FAIR_PANEL", ""),
+)
+app.config["SESSION_COOKIE_NAME"] = os.getenv("WEBSIM_COOKIE", "websim_v2")
+
+
+@app.get("/replay")
+def replay_ui():
+    return render_template("measured_grid.html")
+
+
+@app.errorhandler(ex.Invalid)
+def invalid(err):
+    return jsonify(error=err.reason), err.code
+
+
+@app.after_request
+def uncached(response):
+    if request.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+def number(value):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise ex.Invalid("Invalid assignment", 400)
+    ex.check(0 <= n < 2**53, "Invalid assignment", 400)
+    return n
+
+
+def make_page(s):
+    fixed = s["mode"] == "fixed"
+    if fixed:
+        m, catalog, _, _ = ex.panel(app.config["PANEL_ROOT"])
+        cards = [
+            dict(
+                id=k,
+                title=catalog[k]["title"],
+                description=", ".join(catalog[k]["groups"]),
+                metadata="movielens_only",
+                image=None,
+            )
+            for k in s["ids"]
+        ]
+        models = m["models"]
+        history_meta = {k: catalog[k] for k in s["history"]}
+    else:
+        rec = get_recommender(s["dataset"])
+        models = rec.available_models()
+        history_meta = {}
+        cards = [rec.movie_card(k) for k in s["ids"]]
+        if s["dataset"] == "ml1m":
+            cards = [ex.canonical(c, rec.dataset_dir) for c in cards]
+        cards = attach_comments_to_cards(
+            cards, dataset_key=s["dataset"], include_history_comments=s["comments"]
+        )
+        for c in cards:
+            if c.get("rating_value") is not None:
+                c["rating_label"] = f"{c['rating_value']:.1f}"
+                c["rating_percent"] = min(100, max(0, 20 * c["rating_value"]))
+    return dict(
+        cards=cards,
+        mode=s["source"],
+        protocol=s["mode"],
+        view=s["view"],
+        dataset_key=s["dataset"],
+        dataset_label=DATASET_CONFIGS[s["dataset"]]["label"],
+        available_datasets=available_datasets(),
+        model_name=s["model"],
+        actual_model=s["actual"],
+        available_models=models,
+        page_id=s["page_id"],
+        page=s["position"] // (1 if s["view"] == "swipe" else ex.PAGE_SIZE) + 1,
+        step=s["step"],
+        seed=s["seed"],
+        key=s.get("key"),
+        weight_sha=s["weight_sha"],
+        has_next=not fixed
+        and s["position"] + len(s["ids"]) < len(s.get("ranking", [])),
+        has_previous=s["view"] == "swipe" and s["position"] > 0,
+        history=s["history"],
+        history_meta=history_meta,
+        include_history_comments=s["comments"],
+        totals=s["totals"],
+        threshold_ms=ex.DWELL,
+        threshold_ratio=ex.RATIO,
+    )
+
+
+@app.get("/api/init")
 def api_init():
-    dataset_key = normalize_dataset_key(request.args.get("dataset_key"))
-    include_history_comments = parse_bool(request.args.get("include_history_comments"), True)
-    try:
-        recommender = get_recommender(dataset_key)
-    except Exception as err:
-        return jsonify({"error": str(err), "available_datasets": available_datasets()}), 400
-
-    model_name = recommender.normalize_model_name(request.args.get("model_name"))
-    reset_simulation_stats()
-    cards = [
-        recommender.movie_card(mid)
-        for mid in recommender.random_movie_ids(PAGE_SIZE, avoid_last_same=True)
-    ]
-    cards = enrich_cards(cards, track_impressions=True)
-    cards = attach_comments_to_cards(
-        cards,
-        dataset_key=dataset_key,
-        include_history_comments=include_history_comments,
+    p = request.args
+    mode = p.get("mode", "live")
+    view = p.get("view", "grid")
+    dataset = p.get("dataset_key", DEFAULT_DATASET_KEY)
+    ex.check(
+        mode in ("fixed", "live")
+        and view in ("grid", "swipe")
+        and dataset in DATASET_CONFIGS,
+        "Invalid configuration",
+        400,
     )
-
-    session["history"] = []
-    session["rec_ids"] = []
-    session["page_idx"] = 0
-    session["model_name"] = model_name
-    session["dataset_key"] = dataset_key
-
-    return jsonify(
-        {
-            "cards": cards,
-            "mode": "random",
-            "dataset_key": dataset_key,
-            "dataset_label": DATASET_CONFIGS[dataset_key]["label"],
-            "available_datasets": available_datasets(),
-            "model_name": model_name,
-            "available_models": recommender.available_models(),
-            "page": 1,
-            "has_next": False,
-            "history": [],
-            "include_history_comments": include_history_comments,
-        }
+    model = p.get("model_name")
+    s = dict(
+        sid=ex.newid(),
+        mode=mode,
+        view=view,
+        dataset=dataset,
+        model=model,
+        step=1,
+        comments=mode == "live"
+        and parse_bool(p.get("include_history_comments"), False),
+        seed=number(
+            p.get("seed", os.getenv("WEBSIM_INIT_RANDOM_SEED", secrets.randbits(48)))
+        ),
+        totals=dict(impressions=0, clicks=0, likes=0, skips=0),
     )
-
-
-@app.route("/api/select", methods=["POST"])
-def api_select():
-    payload = request.get_json(silent=True) or {}
-    include_history_comments = parse_bool(payload.get("include_history_comments"), True)
-
-    dataset_key = normalize_dataset_key(payload.get("dataset_key") or session.get("dataset_key"))
-    try:
-        recommender = get_recommender(dataset_key)
-    except Exception as err:
-        return jsonify({"error": str(err), "available_datasets": available_datasets()}), 400
-
-    model_name = recommender.normalize_model_name(payload.get("model_name") or session.get("model_name"))
-    movie_id = str(payload.get("movie_id", "")).strip()
-
-    prev_dataset_key = session.get("dataset_key")
-    if prev_dataset_key != dataset_key:
-        history: list[str] = []
-        reset_simulation_stats()
-    else:
-        history = [str(x) for x in session.get("history", [])]
-
-    if movie_id:
-        record_item_click(movie_id)
-        history.append(movie_id)
-        history = history[-20:]
-
-    rec_ids = recommender.recommend_ids(history, model_name=model_name, topk=TOPK)
-    rec_ids = unique_keep_order(rec_ids)
-    cards = enrich_cards(paginate_cards(recommender, rec_ids, 0), track_impressions=True)
-    cards = attach_comments_to_cards(
-        cards,
-        dataset_key=dataset_key,
-        include_history_comments=include_history_comments,
-    )
-
-    session["history"] = history
-    session["rec_ids"] = rec_ids
-    session["page_idx"] = 0
-    session["model_name"] = model_name
-    session["dataset_key"] = dataset_key
-
-    return jsonify(
-        {
-            "cards": cards,
-            "mode": model_name,
-            "dataset_key": dataset_key,
-            "dataset_label": DATASET_CONFIGS[dataset_key]["label"],
-            "available_datasets": available_datasets(),
-            "model_name": model_name,
-            "available_models": recommender.available_models(),
-            "page": 1,
-            "has_next": len(rec_ids) > PAGE_SIZE,
-            "history": history,
-            "include_history_comments": include_history_comments,
-        }
-    )
-
-
-@app.route("/api/next", methods=["POST"])
-def api_next():
-    payload = request.get_json(silent=True) or {}
-    include_history_comments = parse_bool(payload.get("include_history_comments"), True)
-    dataset_key = normalize_dataset_key(payload.get("dataset_key") or session.get("dataset_key"))
-
-    try:
-        recommender = get_recommender(dataset_key)
-    except Exception as err:
-        return jsonify({"error": str(err), "available_datasets": available_datasets()}), 400
-
-    model_name = recommender.normalize_model_name(session.get("model_name"))
-    if session.get("dataset_key") != dataset_key:
-        rec_ids = []
-    else:
-        rec_ids = unique_keep_order([str(x) for x in session.get("rec_ids", [])])
-
-    if not rec_ids:
-        return jsonify(
-            {
-                "cards": [],
-                "mode": model_name,
-                "dataset_key": dataset_key,
-                "dataset_label": DATASET_CONFIGS[dataset_key]["label"],
-                "available_datasets": available_datasets(),
-                "model_name": model_name,
-                "available_models": recommender.available_models(),
-                "page": 1,
-                "has_next": False,
-                "history": [],
-                "include_history_comments": include_history_comments,
-            }
+    if mode == "fixed":
+        ex.check(
+            view == "grid" and dataset == "ml1m" and "seed" in p,
+            "Fixed replay requires grid, ml1m and seed",
+            400,
         )
-
-    page_idx = int(session.get("page_idx", 0)) + 1
-    cards = enrich_cards(paginate_cards(recommender, rec_ids, page_idx), track_impressions=True)
-    cards = attach_comments_to_cards(
-        cards,
-        dataset_key=dataset_key,
-        include_history_comments=include_history_comments,
-    )
-    if not cards:
-        return jsonify(
-            {
-                "cards": [],
-                "mode": model_name,
-                "dataset_key": dataset_key,
-                "dataset_label": DATASET_CONFIGS[dataset_key]["label"],
-                "available_datasets": available_datasets(),
-                "model_name": model_name,
-                "available_models": recommender.available_models(),
-                "page": page_idx + 1,
-                "has_next": False,
-                "history": session.get("history", []),
-                "message": "No more recommendations are available.",
-                "include_history_comments": include_history_comments,
-            }
+        s.update(
+            user_index=number(p.get("user_index")),
+            panel_sha=ex.panel(app.config["PANEL_ROOT"])[3],
         )
+        ex.fixed(s, app.config["PANEL_ROOT"])
+    else:
+        try:
+            rec = get_recommender(dataset)
+        except Exception as exc:
+            raise ex.Invalid("Dataset or recommender unavailable", 503) from exc
+        if model is None:
+            model = s["model"] = rec.default_model()
+        ex.check(model in rec.engines, "Requested model unavailable", 422)
+        s["weight_sha"] = rec.model_digests[model]
+        ex.init_live(s, rec)
+    with ex.transaction(app.config["TRACE_DB"]) as db:
+        old = session.get("simulation_id")
+        if old and db.execute("SELECT 1 FROM sessions WHERE sid=?", (old,)).fetchone():
+            ex.close(db, ex.load(db, old), "reset")
+        ex.issue(db, s)
+        ex.save(db, s)
+    _pop_comment_likes(old)
+    session.clear()
+    session.update(simulation_id=s["sid"], dataset_key=dataset, protocol=mode)
+    return jsonify(make_page(s))
 
-    session["page_idx"] = page_idx
-    start = (page_idx + 1) * PAGE_SIZE
-    return jsonify(
-        {
-            "cards": cards,
-            "mode": model_name,
-            "dataset_key": dataset_key,
-            "dataset_label": DATASET_CONFIGS[dataset_key]["label"],
-            "available_datasets": available_datasets(),
-            "model_name": model_name,
-            "available_models": recommender.available_models(),
-            "page": page_idx + 1,
-            "has_next": start < len(rec_ids),
-            "history": session.get("history", []),
-            "include_history_comments": include_history_comments,
-        }
-    )
+
+def advance(db, s, kind, p):
+    if kind == "end":
+        ex.close(db, s, "client_end")
+        return dict(done=True, totals=s["totals"])
+    if kind == "exposure":
+        return ex.expose(db, s, p)
+    k = ex.validate_action(s, kind, p)
+    old = dict(s)
+    if kind in ("click", "skip", "like"):
+        count = {"click": "clicks", "skip": "skips", "like": "likes"}[kind]
+        s["totals"][count] += 1
+    action = s["ids"].index(k) if k is not None else (4 if kind == "skip" else None)
+    old["decision_ms"] = max(0, round((ex.time.time() - s["issued_at"]) * 1000))
+    s["step"] += 1
+    if s["mode"] == "fixed":
+        if s["step"] > ex.panel(app.config["PANEL_ROOT"])[0]["steps"]:
+            s["step"] -= 1
+            ex.event(db, old, kind, item=k, action=action, next_page_id=None)
+            ex.close(db, s, "completed")
+            return dict(done=True, totals=s["totals"])
+        ex.fixed(s, app.config["PANEL_ROOT"])
+    elif kind in ("click", "like"):
+        rec = get_recommender(s["dataset"])
+        ex.check(
+            rec.model_digests.get(s["model"]) == s["weight_sha"],
+            "Model version changed",
+        )
+        ex.live_rank(s, rec, k)
+    else:
+        s["position"] += len(s["ids"]) if kind == "next" else -1
+        ex.show(s)
+    if s["mode"] == "live":
+        s["comments"] = parse_bool(p.get("include_history_comments"), s["comments"])
+    s.update(page_id=ex.newid(), visible=[], issued_at=ex.time.time())
+    ex.event(db, old, kind, item=k, action=action, next_page_id=s["page_id"])
+    ex.event(db, s, "page", min_visible_ms=ex.DWELL, min_visible_ratio=ex.RATIO)
+    return make_page(s)
+
+
+@app.post("/api/select", defaults={"kind": "click"})
+@app.post("/api/like", defaults={"kind": "like"})
+@app.post("/api/next", defaults={"kind": "next"})
+@app.post("/api/previous", defaults={"kind": "previous"})
+@app.post("/api/skip", defaults={"kind": "skip"})
+@app.post("/api/exposure", defaults={"kind": "exposure"})
+@app.post("/api/session/end", defaults={"kind": "end"})
+def handle(kind):
+    p = request.get_json(silent=True)
+    ex.check(isinstance(p, dict), "JSON object required", 400)
+    sid = session.get("simulation_id")
+    op = p.get("request_id")
+    ex.check(isinstance(op, str) and 1 <= len(op) <= 128, "request_id required", 400)
+    ex.check(isinstance(p.get("page_id"), str), "page_id required", 400)
+    try:
+        fingerprint = ex.encode([kind, p])
+    except ValueError as exc:
+        raise ex.Invalid("Invalid JSON number", 400) from exc
+    with ex.transaction(app.config["TRACE_DB"]) as db:
+        s = ex.load(db, sid)
+        prior = db.execute(
+            "SELECT fingerprint,response FROM requests WHERE sid=? AND op=?", (sid, op)
+        ).fetchone()
+        if prior:
+            ex.check(fingerprint == prior[0], "Request ID conflict")
+            return jsonify(json.loads(prior[1]))
+        try:
+            ex.check(
+                not s.get("closed") and p["page_id"] == s["page_id"],
+                "Stale page or closed session",
+            )
+            for key, field in [
+                ("dataset_key", "dataset"),
+                ("model_name", "model"),
+                ("view", "view"),
+            ]:
+                ex.check(
+                    p.get(key, s[field]) == s[field],
+                    "Cannot switch configuration during an action",
+                )
+            result = advance(db, s, kind, p)
+        except ex.Invalid as err:
+            ex.event(
+                db, ex.load(db, sid), "rejected", operation=kind, reason=err.reason
+            )
+            return jsonify(error=err.reason), err.code
+        ex.save(db, s)
+        db.execute(
+            "INSERT INTO requests VALUES (?,?,?,?)",
+            (sid, op, fingerprint, ex.encode(result)),
+        )
+    if s.get("closed"):
+        _pop_comment_likes(sid)
+    return jsonify(result)
+
+
+@app.before_request
+def restrict_social():
+    if request.path in ("/api/comments", "/api/comment", "/api/comment/like"):
+        ex.check(session.get("protocol") == "live", "Social features disabled", 403)
+        with ex.transaction(app.config["TRACE_DB"]) as db:
+            s = ex.load(db, session.get("simulation_id"))
+            ex.check(not s.get("closed"), "Closed session")
+            payload = request.get_json(silent=True) or {}
+            ex.check(isinstance(payload, dict), "Invalid social action", 400)
+            ex.check(
+                payload.get(
+                    "dataset_key", request.args.get("dataset_key", s["dataset"])
+                )
+                == s["dataset"],
+                "Wrong dataset",
+            )
+            if request.method == "POST":
+                row = comment_records_by_id.get(str(payload.get("comment_id", "")), {})
+                item = (
+                    row.get("item_id")
+                    if request.path.endswith("/like")
+                    else payload.get("item_id")
+                )
+                ex.check(
+                    payload.get("page_id") == s["page_id"]
+                    and item in s["visible"]
+                    and row.get("dataset_key", s["dataset"]) == s["dataset"],
+                    "Unconfirmed comment target",
+                    422,
+                )
 
 
 @app.route("/api/comments", methods=["GET"])
 def api_comments():
-    dataset_key = normalize_dataset_key(request.args.get("dataset_key") or session.get("dataset_key"))
-    include_history_comments = parse_bool(request.args.get("include_history_comments"), True)
+    dataset_key = normalize_dataset_key(
+        request.args.get("dataset_key") or session.get("dataset_key")
+    )
+    include_history_comments = parse_bool(
+        request.args.get("include_history_comments"), True
+    )
     item_ids_raw = str(request.args.get("item_ids", "") or "")
-    item_ids = unique_keep_order([x.strip() for x in item_ids_raw.split(",") if str(x).strip()])
+    item_ids = unique_keep_order(
+        [x.strip() for x in item_ids_raw.split(",") if str(x).strip()]
+    )
     comments_by_item = list_comments_for_items(
         dataset_key=dataset_key,
         item_ids=item_ids,
@@ -765,7 +795,9 @@ def api_comments():
 @app.route("/api/comment", methods=["POST"])
 def api_comment():
     payload = request.get_json(silent=True) or {}
-    dataset_key = normalize_dataset_key(payload.get("dataset_key") or session.get("dataset_key"))
+    dataset_key = normalize_dataset_key(
+        payload.get("dataset_key") or session.get("dataset_key")
+    )
     include_history_comments = parse_bool(payload.get("include_history_comments"), True)
     item_id = str(payload.get("item_id", "")).strip()
     comment_text = normalize_comment_text(payload.get("text", ""))
@@ -778,18 +810,22 @@ def api_comment():
     try:
         recommender = get_recommender(dataset_key)
     except Exception as err:
-        return jsonify({"error": str(err), "available_datasets": available_datasets()}), 400
+        return (
+            jsonify({"error": str(err), "available_datasets": available_datasets()}),
+            400,
+        )
 
     simulation_id = str(session.get("simulation_id", "") or "")
-    if not simulation_id:
-        simulation_id = reset_simulation_stats()
+    ex.check(simulation_id, "Missing session")
 
     record = {
         "id": secrets.token_hex(8),
         "dataset_key": dataset_key,
         "item_id": item_id,
         "text": comment_text,
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        "created_at": datetime.now(timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z"),
         "simulation_id": simulation_id,
     }
     comment_records.append(record)
@@ -845,12 +881,6 @@ def api_comment_like():
     )
 
 
-@app.route("/api/session/end", methods=["POST"])
-def api_session_end():
-    clear_simulation_state()
-    return jsonify({"ok": True})
-
-
 @app.route("/poster/<dataset_key>/<path:item_id>")
 def poster(dataset_key: str, item_id: str):
     try:
@@ -859,19 +889,26 @@ def poster(dataset_key: str, item_id: str):
         recommender = None
 
     if recommender is not None:
-        poster_path = recommender.poster_path(item_id)
+        if dataset_key == "ml1m":
+            title, _, ok = ex.movies(recommender.dataset_dir).get(
+                item_id, ("Unknown film", "", False)
+            )
+            poster_path = recommender.poster_path(item_id) if ok else None
+        else:
+            title = recommender.movie_card(item_id)["title"]
+            poster_path = recommender.poster_path(item_id)
         if poster_path is not None:
             return send_file(poster_path)
-        title = recommender.movie_card(item_id)["title"]
+
     else:
         title = f"Item {item_id}"
 
-    safe_title = html.escape(title.replace("&", "and"))
+    safe_title = html.escape(title[:28])
     svg = f"""<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450'>
 <defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>
 <stop offset='0%' stop-color='#1f2937'/><stop offset='100%' stop-color='#374151'/></linearGradient></defs>
 <rect width='300' height='450' fill='url(#g)'/>
-<text x='150' y='220' fill='#f3f4f6' text-anchor='middle' font-size='18' font-family='Arial'>{safe_title[:24]}</text>
+<text x='150' y='220' fill='#f3f4f6' text-anchor='middle' font-size='18' font-family='Arial'>{safe_title}</text>
 <text x='150' y='250' fill='#d1d5db' text-anchor='middle' font-size='14' font-family='Arial'>No Poster</text>
 </svg>"""
     return Response(svg, mimetype="image/svg+xml")
