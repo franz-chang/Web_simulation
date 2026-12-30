@@ -277,7 +277,9 @@ const measured = (() => {
         } else {
           document.getElementById("pageLabel").textContent = "Page " + String(data.page).padStart(2, "0");
           document.querySelector(".foot").hidden = !data.cards.length;
-          document.getElementById("moreBtn").textContent = data.has_next ? "Next page →" : "End of picks";
+          const more = document.getElementById("moreBtn");
+          if (data.has_next) more.replaceChildren("Next page", icon("next"));
+          else more.textContent = "End of picks";
         }
       }
       if (replay) {

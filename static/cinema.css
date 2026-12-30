@@ -325,6 +325,11 @@ h1 em { font: italic 1.06em/1 Georgia, serif; color: var(--accent); letter-spaci
   .card-main:hover .poster { transform: scale(1.035); }
   .card-main:hover .title { color: var(--accent); }
 }
+#moreBtn {
+  flex: 0 1 240px;
+  min-height: 48px;
+  font-size: 16px;
+}
 .foot { border-top: 1px solid var(--line); padding: 24px 0 38px; margin-top: 32px; }
 #topBtn { border-color: transparent; background: transparent; color: var(--muted); padding-left: 0; }
 #topBtn .icon, #upBtn .icon { transform: rotate(-90deg); }

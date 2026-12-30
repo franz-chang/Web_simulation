@@ -42,6 +42,16 @@ const { chromium } = require("playwright-core"),
       assert.equal(await p.locator("html").getAttribute("data-theme"), theme);
       assert.equal(await toggle.getAttribute("aria-checked"), String(theme === "dark"));
       assert.equal(await p.locator("html").evaluate(el => getComputedStyle(el).colorScheme), theme);
+      if (await p.locator("#moreBtn").count()) {
+        const [top, bottom] = await p.locator("#nextBtn, #moreBtn").evaluateAll(buttons =>
+          buttons.map(button => {
+            const { backgroundColor, color } = getComputedStyle(button);
+            return { backgroundColor, color };
+          }),
+        );
+        assert.deepEqual(bottom, top);
+        assert.ok((await p.locator("#moreBtn").boundingBox()).width >= 200);
+      }
     }
     const gridPage = data.page_id;
     await checkTheme("dark");
@@ -65,6 +75,13 @@ const { chromium } = require("playwright-core"),
     await Promise.all([p.waitForResponse("**/api/next"), p.click("#nextBtn")]);
     await p.waitForFunction(() =>
       document.querySelector("#statusText").textContent.includes("Page 2"),
+    );
+    await loaded(".card-main");
+    assert.equal(await p.locator(".card").count(), 8);
+    assert.equal(await p.locator("#grid > :not(.card)").count(), 0);
+    await Promise.all([p.waitForResponse("**/api/next"), p.click("#moreBtn")]);
+    await p.waitForFunction(() =>
+      document.querySelector("#statusText").textContent.includes("Page 3"),
     );
     console.log("grid click + next passed");
     seen = [];
