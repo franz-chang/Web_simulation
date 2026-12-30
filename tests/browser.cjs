@@ -37,6 +37,17 @@ const { chromium } = require("playwright-core"),
     const n = seen.length;
     console.log("grid visible / delivered", n, data.cards.length);
     assert(n > 0 && n < 8);
+    const toggle = p.getByRole("switch", { name: "Dark mode" });
+    async function checkTheme(theme) {
+      assert.equal(await p.locator("html").getAttribute("data-theme"), theme);
+      assert.equal(await toggle.getAttribute("aria-checked"), String(theme === "dark"));
+      assert.equal(await p.locator("html").evaluate(el => getComputedStyle(el).colorScheme), theme);
+    }
+    const gridPage = data.page_id;
+    await checkTheme("dark");
+    await toggle.click();
+    await checkTheme("light");
+    assert.equal(data.page_id, gridPage);
     const clicked = await p
       .locator(".card-main[data-exposed=true]")
       .first()
@@ -60,6 +71,18 @@ const { chromium } = require("playwright-core"),
     await p.goto(base + "/swipe?seed=15");
     await loaded("#swipeCard");
     await p.waitForTimeout(150);
+    await checkTheme("light");
+    const swipePage = data.page_id;
+    const track = await toggle.boundingBox();
+    await p.mouse.move(track.x + 12, track.y + track.height / 2);
+    await p.mouse.down();
+    await p.mouse.move(track.x + track.width - 12, track.y + track.height / 2, { steps: 5 });
+    await p.mouse.up();
+    await checkTheme("dark");
+    await toggle.press("Space");
+    await checkTheme("light");
+    assert.equal(data.page_id, swipePage);
+    console.log("grid and swipe theme, stored preference, drag and keyboard passed");
     assert.equal(seen.length, 1);
     const first = seen[0];
     for (const [button, count] of [
@@ -95,6 +118,7 @@ const { chromium } = require("playwright-core"),
     assert.ok((await p.locator("#downBtn").boundingBox()).width >= 56);
     console.log("swipe single view, next, previous, like and dislike passed");
     await p.goto(base + "/replay?model_name=sasrec&user_index=0&seed=13");
+    assert.equal(await toggle.count(), 0);
     for (let i = 1; i <= 10; i++) {
       await p.waitForFunction(
         (n) =>

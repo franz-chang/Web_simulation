@@ -8,6 +8,7 @@
 
 - Browse the **grid page** at `/`: eight cards per page, arranged in four columns and two rows on desktop. Click a card to update the recommendation history, then page through the resulting list.
 - Browse the **swipe page** at `/swipe`. Swipe up on the poster for the next item, swipe down to go back, or use the arrow keys. **Like** starts a new ranking. **Dislike** records negative feedback and hides the item for the rest of this session.
+- Click or slide the sun and moon switch in the header to change the theme without restarting the feed. Grid and Swipe share the choice in this browser on the same site. The first visit uses dark mode.
 - Switch between **PopRec, BPR-MF, GRU4Rec, BERT4Rec, SASRec, LightGCN, and Mult-VAE**. BERT4Rec is the default when its weights are available.
 - Switch among `ml1m`, `amazon_all_beauty`, and `amazon_magazine_subscriptions` when their data and model files are installed.
 - Compare decisions on precomputed pages at `/replay` when a panel is configured.
