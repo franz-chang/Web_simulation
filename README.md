@@ -100,7 +100,7 @@ The initial pool contains displayable items that the requested model can encode.
 
 Explicitly requesting an unknown model returns an error. Inference errors and insufficient candidates fail the action without advancing the history. The interactive API uses the selected engine directly. The lower-level legacy `recommend_ids` function can still use defaults unless called with `strict=True`. Use strict mode in evaluation code.
 
-For MovieLens the web UI uses titles from `movies.dat`. Enriched details require a matching normalized title and release year. Ambiguous matches use the original title, genres and an SVG placeholder. They do not display external rating or vote information. Matching title and year is a conservative screen, not evidence that a poster was independently verified.
+For MovieLens the web UI uses titles from `movies.dat`. Enriched details require a matching normalized title and release year; leading articles written at the end of a MovieLens title (such as `Rainmaker, The`) are normalized before comparison. The live catalog excludes entries whose enriched metadata does not match, so the normal recommendation pages do not show a misleading poster. A direct request for an inconsistent item still gets the original MovieLens title, genres and an SVG placeholder, without external rating or vote information. Matching title and year is a conservative screen, not evidence that a poster was independently verified.
 
 ### Fixed replay
 

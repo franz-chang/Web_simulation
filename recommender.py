@@ -17,6 +17,7 @@ from bert4rec import BERT4Rec
 from gru4rec import GRU4Rec
 from multvae import MultiVAE
 from sasrec import SASRec
+from experiment import movies as movielens_metadata
 
 
 def normalize_item_id(item_id: Any) -> str:
@@ -91,11 +92,17 @@ class MovieCatalog:
         self.movies = self._load_movies()
         self.movie_ids = list(self.movies.keys())
         if self.dataset_key == "ml1m" and (self.dataset_dir / "movies_details_clean.csv").exists():
+            verified = (
+                movielens_metadata(str(self.dataset_dir))
+                if (self.dataset_dir / "movies.dat").exists()
+                else None
+            )
             self.movie_ids = [
                 mid for mid in self.movie_ids
                 if int(self.movies[mid].get("rating_count", 0)) > 0
                 and self.movies[mid].get("description") not in (None, "", "No description")
                 and self.poster_path(mid) is not None
+                and (verified is None or verified.get(mid, ("", "", False))[2])
             ]
         self._movie_id_set = set(self.movie_ids)
 

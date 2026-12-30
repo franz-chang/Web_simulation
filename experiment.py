@@ -278,6 +278,11 @@ def metadata_index(root):
                 details[r["Id"]] = (r["Title"], r["Release Date"])
 
     def norm(title):
+        # MovieLens puts leading articles after a comma ("Rainmaker, The").
+        # The enriched catalog uses the natural order ("The Rainmaker").
+        article = re.fullmatch(r"(.+),\s+(The|An|A)\s*", title, re.IGNORECASE)
+        if article:
+            title = f"{article[2]} {article[1]}"
         return "".join(
             c for c in unicodedata.normalize("NFKC", title).casefold() if c.isalnum()
         )
