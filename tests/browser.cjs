@@ -132,7 +132,21 @@ const { chromium } = require("playwright-core"),
     assert.notEqual(after.cards[0].id, disliked);
     await loaded("#swipeCard");
     assert.equal(await p.isDisabled("#upBtn"), true);
-    assert.ok((await p.locator("#downBtn").boundingBox()).width >= 56);
+    for (const [width, minSize] of [[1360, 88], [390, 72], [320, 64]]) {
+      await p.setViewportSize({ width, height: 900 });
+      let right = 0;
+      for (const id of ["upBtn", "downBtn", "likeBtn", "dislikeBtn"]) {
+        const button = p.locator("#" + id);
+        const box = await button.boundingBox();
+        assert.ok(box.x >= right && box.x + box.width <= width, id);
+        right = box.x + box.width;
+        if (id === "upBtn" || id === "downBtn") {
+          assert.ok(box.width >= minSize && box.width === box.height);
+          assert.ok((await button.locator("svg").boundingBox()).width >= minSize * 0.45);
+        }
+      }
+    }
+    await p.setViewportSize({ width: 1360, height: 900 });
     console.log("swipe single view, next, previous, like and dislike passed");
     await p.goto(base + "/replay?model_name=sasrec&user_index=0&seed=13");
     assert.equal(await toggle.count(), 0);

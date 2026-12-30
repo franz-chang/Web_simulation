@@ -404,14 +404,14 @@ dialog::backdrop { background: #05060ad9; backdrop-filter: blur(8px); }
   align-self: end;
   z-index: 1;
   container-type: inline-size;
-  --arrow-size: 64px;
+  --arrow-size: 88px;
 }
-.swipe-controls .actions { display: grid; grid-template-columns: repeat(2, var(--arrow-size)) repeat(2, 1fr); width: min(100%, 440px); }
+.swipe-controls .actions { display: grid; grid-template-columns: repeat(2, var(--arrow-size)) repeat(2, 1fr); width: min(100%, 488px); }
 .swipe-controls .round { width: var(--arrow-size); height: var(--arrow-size); }
-.swipe-controls .round .icon { width: 28px; height: 28px; stroke-width: 2; }
+.swipe-controls .round .icon { width: 50%; height: 50%; stroke-width: 2.2; }
 .swipe-controls .round:enabled:active { transform: scale(.95); }
 .swipe-controls :is(.primary, .secondary) {
-  min-height: var(--arrow-size);
+  min-height: 64px;
   padding-inline: 6px;
   font-size: 16px;
   border-radius: 15px;
@@ -422,17 +422,20 @@ dialog::backdrop { background: #05060ad9; backdrop-filter: blur(8px); }
 .key-hint { color: var(--muted); font-size: 13px; }
 kbd { padding: 2px 5px; border: 1px solid var(--line); border-radius: 5px; }
 #likeBtn:enabled:hover .icon { fill: currentColor; }
-@container (max-width: 620px) {
+@container (max-width: 680px) {
   .key-hint { display: none; }
 }
+@container (max-width: 429px) {
+  .swipe-controls .actions { --arrow-size: 80px; gap: 8px; }
+}
 @container (max-width: 389px) {
-  .swipe-controls .actions { --arrow-size: 56px; gap: 8px; }
-  .swipe-controls :is(.primary, .secondary) { font-size: 14px; gap: 6px; }
+  .swipe-controls .actions { --arrow-size: 72px; }
+  .swipe-controls :is(.primary, .secondary) { min-height: 56px; font-size: 14px; gap: 6px; }
   .swipe-controls :is(.primary, .secondary) .icon { width: 18px; height: 18px; }
 }
-@container (max-width: 325px) {
-  .swipe-controls .actions { --arrow-size: 52px; gap: 6px; }
-  .swipe-controls :is(.primary, .secondary) { padding-inline: 4px; gap: 4px; }
+@container (max-width: 339px) {
+  .swipe-controls .actions { --arrow-size: 64px; gap: 6px; }
+  .swipe-controls :is(.primary, .secondary) { min-height: 52px; padding-inline: 4px; gap: 4px; }
   .swipe-controls :is(.primary, .secondary) .icon { display: none; }
 }
 .card-enter { animation: appear .24s ease-out; }
