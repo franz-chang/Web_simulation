@@ -44,7 +44,7 @@ MM-ML-1M-main/
 
 `ratings.dat` supplies user interactions. `movies_details_clean.csv` and `posters/` supply the illustrated catalog used by the web pages. The catalog hides entries without a poster, description, or rating count. A plain MovieLens-1M download without these enriched files will not reproduce the illustrated page.
 
-The seven active MovieLens checkpoints are included under `artifacts/`; `artifacts/*_ml1m.pt` are links to the selected checkpoint files. You do **not** need to train them to try the MovieLens demo. Keep the linked checkpoint files in place when copying the project.
+Each of the seven MovieLens models has one ready-to-use checkpoint at `artifacts/<model>_ml1m.pt`. You can run the demo without training.
 
 ### 3. Start and check the service
 
@@ -161,21 +161,32 @@ The browser test writes test activity. Do not point it at a study database.
 
 ## Training and offline results
 
-For the default MovieLens training scripts, only ratings **4 or 5** count as positive interactions. Events are ordered by timestamp within each user. The reported next-item evaluation uses a chronological holdout: the last event for test and the preceding event for validation. Checkpoints were chosen using validation HR@10, then evaluated on test data. These are offline ranking metrics, **not** webpage click-through or online recommendation performance.
+MovieLens training uses ratings of 4 or 5 from 6,034 users across 3,533 items. In each chronological sequence the last positive is the test target and the preceding one is the validation target. Both evaluations use training history only. We select the highest validation HR@10 across the starting checkpoint and all new epochs, breaking ties by validation NDCG@10.
 
-The selected MovieLens runs were trained on 2026-12-12 using 6,034 users and 3,533 trained items. Epoch counts below are the configured maximum; “best epoch” is the checkpoint selected on validation data.
+| Model | Extra epochs | Best epoch | Prior test HR@10 | Test HR@10 | Test NDCG@10 | Test HR@20 | Catalog HR@8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PopRec | — | — | 0.0400 | 0.0400 | 0.0188 | 0.0723 | 0.0340 |
+| BPR-MF | 750 | 997 | 0.0318 | 0.0567 | 0.0272 | 0.1029 | 0.0567 |
+| GRU4Rec | 100 | 44 | 0.1528 | 0.1530 | 0.0805 | 0.2290 | 0.1345 |
+| BERT4Rec | 100 | 323 | 0.1704 | 0.1745 | 0.0905 | 0.2648 | 0.1534 |
+| SASRec | 200 | 244 | 0.0421 | 0.1664 | 0.0870 | 0.2496 | 0.1481 |
+| LightGCN | 200 | 109 | 0.0396 | 0.0396 | 0.0186 | 0.0731 | 0.0324 |
+| Mult-VAE | 100 | 218 | 0.0631 | 0.0641 | 0.0308 | 0.1210 | 0.0630 |
 
-| Model | Epochs | Best epoch | Test HR@10 | Test NDCG@10 | Test HR@20 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| PopRec | — | — | 0.0400 | 0.0188 | 0.0723 |
-| BPR-MF | 250 | 248 | 0.0318 | 0.0139 | 0.0655 |
-| GRU4Rec | 120 | 34 | 0.1528 | 0.0800 | 0.2284 |
-| BERT4Rec | 250 | 233 | **0.1704** | **0.0885** | **0.2610** |
-| SASRec | 120 | 98 | 0.0421 | 0.0200 | 0.0746 |
-| LightGCN | 120 | 109 | 0.0396 | 0.0186 | 0.0731 |
-| Mult-VAE | 150 | 133 | 0.0631 | 0.0308 | 0.1197 |
+Catalog HR@8 is an offline simulation of eight personalized slots. Each engine receives up to 20 recent training positives from the 2,666 visible films. We keep only eligible recommendations and count hits among 5,065 users with visible history and a visible test target. This differs from the random opening page and does not measure live clicks.
 
-PopRec is a nonparametric popularity baseline. The model with the most epochs is not necessarily the best checkpoint. The web catalog can be smaller than the training vocabulary because the page requires usable metadata and posters.
+PopRec counts were recomputed and unchanged. LightGCN kept its original epoch 109. Each training phase starts from the preceding winner with a fresh Adam optimizer. The selected epoch counts the updates along that path. SASRec used sampled loss for 100 more epochs, then full-catalog cross entropy (temperature 2) for 100 epochs starting at epoch 152. BPR-MF ran two phases of 250 and 500 epochs. See [metrics and file hashes](docs/ml1m_continuation.json).
+
+To repeat the continuation on CUDA, extract the starting bundles from revision `7a8012b` and use a fresh output directory. Only load trusted PyTorch files.
+
+```bash
+data=/absolute/path/to/MM-ML-1M-main
+run=$(mktemp -d)
+git archive 7a8012b artifacts | tar -x -C "$run"
+python continue_ml1m.py "$data" "$run/first" --source "$run/artifacts"
+python continue_ml1m.py "$data" "$run/second" --source "$run/first" --models sasrec --sas-full
+python continue_ml1m.py "$data" "$run/second" --source "$run/first" --models bprmf --epochs 500
+```
 
 To train a new BERT4Rec checkpoint:
 
