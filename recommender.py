@@ -5,6 +5,7 @@ import html
 import json
 import random
 import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -17,7 +18,7 @@ from bert4rec import BERT4Rec
 from gru4rec import GRU4Rec
 from multvae import MultiVAE
 from sasrec import SASRec
-from experiment import movies as movielens_metadata
+from experiment import movies as movielens_metadata, sha
 
 
 def normalize_item_id(item_id: Any) -> str:
@@ -91,7 +92,9 @@ class MovieCatalog:
         self._last_random_ids: tuple[str, ...] | None = None
         self.movies = self._load_movies()
         self.movie_ids = list(self.movies.keys())
+        self._ml_posters: dict[str, Path] | None = None
         if self.dataset_key == "ml1m" and (self.dataset_dir / "movies_details_clean.csv").exists():
+            self._ml_posters = self._index_ml_posters()
             verified = (
                 movielens_metadata(str(self.dataset_dir))
                 if (self.dataset_dir / "movies.dat").exists()
@@ -403,7 +406,32 @@ class MovieCatalog:
             "rating_count": int(info.get("rating_count", 0) or 0),
         }
 
+    def _index_ml_posters(self) -> dict[str, Path]:
+        """Match the actual MM-ML-1M filenames, including missing or shifted CSV paths."""
+        def title_key(title: str) -> str:
+            text = unicodedata.normalize("NFKC", html.unescape(title)).casefold()
+            return "".join(c for c in text if c.isalnum())
+
+        result = {}
+        if not self.poster_dir.is_dir():
+            return result
+        for path in sorted(self.poster_dir.iterdir()):
+            mid, _, name = path.stem.partition("_")
+            if mid not in self.movies or path.suffix.lower() not in (".jpg", ".jpeg", ".png"):
+                continue
+            if not name or title_key(name) != title_key(self.movies[mid]["title"]):
+                continue
+            if not path.is_file():
+                continue
+            # The original #37 JPEG is a soundtrack cover. Accept a replacement.
+            if mid == "37" and sha(path) == "0edfcf460a8e9a608dadd846b1a9940ecefea524da799358c5c8b910820ed5d2":
+                continue
+            result.setdefault(mid, path)
+        return result
+
     def poster_path(self, movie_id: str) -> Path | None:
+        if self._ml_posters is not None:
+            return self._ml_posters.get(movie_id)
         info = self.movies.get(movie_id, {})
         poster_name = self._safe_text(info.get("poster", ""))
         poster_candidates: list[str] = []

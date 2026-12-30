@@ -155,6 +155,7 @@ class Protocol(unittest.TestCase):
         self.post("select", movie_id="999", status=422)
         self.post("select", movie_id=k, model_name="wrong", status=409)
         self.post("like", movie_id=k, status=422)
+        self.post("dislike", movie_id=k, status=422)
         response = self.post("select", movie_id=k, request_id="same")
         self.assertEqual(response["history"], [k])
         self.assertEqual(self.post("select", movie_id=k, request_id="same"), response)
@@ -189,7 +190,7 @@ class Protocol(unittest.TestCase):
         self.expose(back)
         after = self.post("like", back, movie_id=back["cards"][0]["id"])
         self.assertEqual(
-            after["totals"], dict(impressions=3, clicks=0, likes=1, skips=0)
+            after["totals"], dict(impressions=3, clicks=0, likes=1, dislikes=0, skips=0)
         )
         self.post("session/end", after)
         self.post("next", after, status=409)
@@ -197,6 +198,71 @@ class Protocol(unittest.TestCase):
             [e["reason"] for k, e in self.events() if k == "end"],
             ["reset", "client_end"],
         )
+
+    def test_swipe_negative_feedback(self):
+        first = self.init("&view=swipe")
+        self.expose(first)
+        second = self.post("next", first)
+        k = second["cards"][0]["id"]
+        self.post("dislike", second, movie_id=k, status=422)
+        self.expose(second)
+        self.post("dislike", second, movie_id=first["cards"][0]["id"], status=422)
+        third = self.post("dislike", second, movie_id=k, request_id="feedback")
+        self.assertEqual(third, self.post("dislike", second, movie_id=k, request_id="feedback"))
+        self.post("like", second, movie_id=k, request_id="feedback", status=409)
+        self.assertEqual(third["history"], [])
+        self.assertEqual(third["page"], 3)
+        self.assertEqual(third["totals"]["dislikes"], 1)
+        self.assertEqual(third["totals"]["likes"], 0)
+        self.expose(third)
+        back = self.post("previous", third)
+        self.assertEqual(back["cards"], first["cards"])
+        self.expose(back)
+        self.assertEqual(self.post("next", back)["cards"], third["cards"])
+        self.assertEqual(len([v for kind, v in self.events() if kind == "dislike"]), 1)
+        output = io.StringIO()
+        counts = trace_export.export(self.db, output)
+        self.assertEqual(counts["dislike"], 1)
+        rows = list(map(json.loads, output.getvalue().splitlines()))
+        negative = next(r for r in rows if r["event"] == "dislike")
+        self.assertEqual((negative["item"], negative["feedback"]), (k, -1))
+        self.assertTrue(all("feedback" not in r for r in rows if r["event"] == "next"))
+
+    def test_swipe_negative_after_like(self):
+        a = self.init("&view=swipe")
+        self.expose(a)
+        chosen = a["cards"][0]["id"]
+        b = self.post("like", a, movie_id=chosen)
+        self.expose(b)
+        hidden = b["cards"][0]["id"]
+        c = self.post("dislike", b, movie_id=hidden)
+        self.assertEqual(c["history"], [chosen])
+        self.assertFalse(c["has_previous"])
+        self.expose(c)
+        self.post("previous", c, status=422)
+        liked = c["cards"][0]["id"]
+        d = self.post("like", c, movie_id=liked)
+        self.assertEqual(d["history"], [chosen, liked])
+        with self.client.session_transaction() as session:
+            sid = session["simulation_id"]
+        with ex.transaction(self.db) as db:
+            self.assertNotIn(hidden, ex.load(db, sid)["ranking"])
+        self.assertEqual([v["feedback"] for kind,v in self.events() if kind == "like"], [1, 1])
+
+    def test_dislike_last_card(self):
+        with patch.object(self.r.catalog, "movie_ids", ["1", "2"]):
+            a = self.init("&view=swipe")
+        self.expose(a)
+        b = self.post("next", a)
+        self.expose(b)
+        c = self.post("dislike", b, movie_id=b["cards"][0]["id"])
+        self.assertEqual(c["cards"], a["cards"])
+        self.assertFalse(c["has_next"])
+        self.expose(c)
+        d = self.post("dislike", c, movie_id=c["cards"][0]["id"])
+        self.assertTrue(d["done"])
+        self.assertEqual(d["totals"]["dislikes"], 2)
+        self.assertEqual(trace_export.export(self.db, io.StringIO())["end_exhausted"], 1)
 
     def test_replay(self):
         a = self.init("&mode=fixed&user_index=0")

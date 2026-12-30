@@ -80,7 +80,20 @@ const { chromium } = require("playwright-core"),
     }
     assert.equal(seen[2], first);
     assert.deepEqual(data.history, [first]);
-    console.log("swipe single view, next, previous, like passed");
+    const disliked = seen[3];
+    const [negative] = await Promise.all([
+      p.waitForResponse("**/api/dislike"),
+      p.click("#dislikeBtn"),
+    ]);
+    const after = await negative.json();
+    assert.deepEqual(after.history, [first]);
+    assert.equal(after.totals.dislikes, 1);
+    assert.equal(after.totals.likes, 1);
+    assert.notEqual(after.cards[0].id, disliked);
+    await loaded("#swipeCard");
+    assert.equal(await p.isDisabled("#upBtn"), true);
+    assert.ok((await p.locator("#downBtn").boundingBox()).width >= 56);
+    console.log("swipe single view, next, previous, like and dislike passed");
     await p.goto(base + "/replay?model_name=sasrec&user_index=0&seed=13");
     for (let i = 1; i <= 10; i++) {
       await p.waitForFunction(

@@ -5,6 +5,7 @@ const expand = document.getElementById("expandBtn");
 const up = document.getElementById("upBtn");
 const down = document.getElementById("downBtn");
 const like = document.getElementById("likeBtn");
+const dislike = document.getElementById("dislikeBtn");
 
 function renderCard(card) {
   const {name, facts} = displayInfo(card);
@@ -36,6 +37,7 @@ window.addEventListener("resize", updateExpand);
 up.onclick = () => measured.run("previous");
 down.onclick = () => measured.run("next");
 like.onclick = () => measured.run("like", swipeCard.dataset.movieId);
+dislike.onclick = () => measured.run("dislike", swipeCard.dataset.movieId);
 
 window.addEventListener("keydown", (event) => {
   if (event.target.closest("select, input, textarea") || event.altKey || event.metaKey || event.ctrlKey) return;

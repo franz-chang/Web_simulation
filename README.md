@@ -7,7 +7,7 @@
 ## What you can do
 
 - Browse the **grid page** at `/`: eight cards per page, arranged in four columns and two rows on desktop. Click a card to update the recommendation history, then page through the resulting list.
-- Browse the **swipe page** at `/swipe`. Swipe up on the poster for the next item, swipe down to go back, or use the arrow keys. **Like** starts a new ranking.
+- Browse the **swipe page** at `/swipe`. Swipe up on the poster for the next item, swipe down to go back, or use the arrow keys. **Like** starts a new ranking. **Dislike** records negative feedback and hides the item for the rest of this session.
 - Switch between **PopRec, BPR-MF, GRU4Rec, BERT4Rec, SASRec, LightGCN, and Mult-VAE**. BERT4Rec is the default when its weights are available.
 - Switch among `ml1m`, `amazon_all_beauty`, and `amazon_magazine_subscriptions` when their data and model files are installed.
 - Compare decisions on precomputed pages at `/replay` when a panel is configured.
@@ -101,7 +101,9 @@ The initial pool contains displayable items that the requested model can encode.
 
 Explicitly requesting an unknown model returns an error. Inference errors and insufficient candidates fail the action without advancing the history. The interactive API uses the selected engine directly. The lower-level legacy `recommend_ids` function can still use defaults unless called with `strict=True`. Use strict mode in evaluation code.
 
-The MovieLens grid uses titles, years and genres from `movies.dat`. A film qualifies for enriched details when the release year matches and the normalized title matches a full title or an explicit alternate name. This handles both `Rainmaker, The` and `Seven (Se7en)`. A year mismatch still excludes the film from live recommendations. Direct poster requests for unverified entries return an SVG placeholder. Title and year agreement cannot independently verify the artwork.
+The MovieLens grid uses titles, years and genres from `movies.dat`. A film qualifies for enriched details when the release year matches and the normalized title matches a full title or an explicit alternate name. This handles both `Rainmaker, The` and `Seven (Se7en)`. A year mismatch still excludes the film from live recommendations.
+
+For MM-ML-1M, store posters as `posters/<MovieID>_<Title>.jpg` (JPEG and PNG extensions also work). WebSim checks the ID and normalized title on disk against the film details. This prevents a misplaced CSV path from assigning the artwork for #3814 to #3813 and rejects the wrong title on #900. The known soundtrack cover for #37 is excluded by its file hash. A corrected poster with the expected ID and title can be picked up after restart. Direct requests for unverified or unavailable posters return an SVG placeholder. Matching names and years alone cannot verify every image visually.
 
 ### Fixed replay
 
@@ -123,6 +125,7 @@ Keep the Flask session cookie across requests. Older clients that posted only an
 | --- | --- |
 | `/api/exposure` | `items` is a list of objects with string `id`, integer `ms` and fractional `ratio` |
 | `/api/select`, `/api/like` | `movie_id` on the current grid or swipe card, respectively |
+| `/api/dislike` | `movie_id` of the exposed live swipe card. Records a negative and moves to the next available card. |
 | `/api/next`, `/api/previous` | Move through the live ranking. Previous is available in swipe mode. |
 | `/api/skip` | Record an explicit skip in fixed replay |
 | `/api/session/end` | Close the session and retain the event history |
@@ -136,7 +139,9 @@ umask 077
 python trace_export.py instance/traces.sqlite3 session-audit.jsonl
 ```
 
-Each event records the session, UTC, dataset, view, seed, configured and actual backend, weight fingerprint, panel and page identity, prior history, ordered candidates and exposed IDs. Decision times include browsing and are unsuitable for measuring model inference latency. For a page click rate, divide pages with a click by eligible decision pages. For a card click rate, divide clicks by exposed cards. Separate cold start, personalized navigation, swipe likes and fixed decisions. Keep rejections, resets and partial sessions in the audit trail. Never commit traces or labels.
+Each event records the session, UTC, dataset, view, seed, configured and actual backend, weight fingerprint, panel and page identity, prior history, ordered candidates and exposed IDs. Decision times include browsing and are unsuitable for measuring model inference latency. For a page click rate, divide pages with a click by eligible decision pages. For a card click rate, divide clicks by exposed cards. Separate cold start, personalized navigation, swipe feedback and fixed decisions. Keep rejections, resets and partial sessions in the audit trail. Never commit traces or labels.
+
+For explicit preference data, select exported rows with `event` equal to `like` or `dislike`. The `item` field identifies the movie and `feedback` is +1 or −1 respectively. The `action` field retains the zero-based card position. Navigation and rejected requests carry no preference label. Swipe totals count likes and dislikes separately. Only positive choices enter the model history. Negative items are skipped in both directions and filtered out of later rankings until reset. Original rank numbers are preserved. Disliking the last card returns to the previous available one, or ends the session when the list is exhausted.
 
 For multiple processes on the same host, set the same stable `FLASK_SECRET_KEY` and a local SQLite path. Use a unique database and cookie for separate experiments. Social features are disabled in fixed replay. These logs describe user interactions and should be access-controlled.
 

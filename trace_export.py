@@ -48,11 +48,17 @@ def export(db_path, out):
                     closed.add(sid)
                     counts["end_" + v["reason"]] += 1
                 elif kind != "exposure":
-                    if kind in ("click", "like"):
+                    if kind in ("click", "like", "dislike"):
                         require(
                             v["item"] in seen and v["action"] == ids.index(v["item"]),
                             seq,
                         )
+                    if kind in ("like", "dislike"):
+                        # Legacy likes predate the signed feedback field.
+                        label = 1 if kind == "like" else -1
+                        require(v["view"] == "swipe" and v["mode"] == "live", seq)
+                        require(v.get("feedback", 1) == label, seq)
+                        v["feedback"] = label
                     if v["mode"] == "fixed":
                         require(kind in ("click", "skip") and set(ids) == seen, seq)
                         if kind == "skip":

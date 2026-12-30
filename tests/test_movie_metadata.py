@@ -8,6 +8,34 @@ from recommender import MovieCatalog
 
 
 class MovieMetadataTests(unittest.TestCase):
+    def test_poster_requires_own_id_and_full_title(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "movies.dat").write_text(
+                "900::An American in Paris (1951)::Musical\n"
+                "3813::Interiors (1978)::Drama\n"
+                "3814::Love and Death (1975)::Comedy\n"
+                "3054::Pokémon: The First Movie (1998)::Animation\n", encoding="latin-1"
+            )
+            (root / "movies_details_clean.csv").write_text(
+                "Id,Title,Release Date,Overview,Vote Count,Poster Path\n"
+                "900,An American in Paris,1951,A,5,900_An American Werewolf in Paris.jpg\n"
+                "3813,Interiors,1978,B,6,3814_Love and Death.jpg\n"
+                "3814,Love and Death,1975,C,7,\n"
+                "3054,Pokémon: The First Movie,1998,D,8,3054_Pokémon  The First Movie.jpg\n"
+            )
+            posters = root / "posters"
+            posters.mkdir()
+            for name in ("900_An American Werewolf in Paris.jpg", "3814_Love and Death.jpg",
+                         "3054_Poke\u0301mon  The First Movie.jpg"):
+                (posters / name).write_bytes(b"example")
+            catalog = MovieCatalog("ml1m", directory)
+            self.assertEqual(set(catalog.movie_ids), {"3814", "3054"})
+            self.assertIsNone(catalog.poster_path("900"))
+            self.assertIsNone(catalog.poster_path("3813"))
+            self.assertEqual(catalog.poster_path("3814").name, "3814_Love and Death.jpg")
+            self.assertIsNone(catalog.poster_path("*"))
+
     def test_exact_alias_in_same_year_only(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

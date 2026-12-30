@@ -565,9 +565,8 @@ def make_page(s):
         seed=s["seed"],
         key=s.get("key"),
         weight_sha=s["weight_sha"],
-        has_next=not fixed
-        and s["position"] + len(s["ids"]) < len(s.get("ranking", [])),
-        has_previous=s["view"] == "swipe" and s["position"] > 0,
+        has_next=ex.adjacent(s, 1) is not None,
+        has_previous=ex.adjacent(s, -1) is not None,
         history=s["history"],
         history_meta=history_meta,
         include_history_comments=s["comments"],
@@ -605,6 +604,8 @@ def api_init():
         ),
         totals=dict(impressions=0, clicks=0, likes=0, skips=0),
     )
+    if view == "swipe":
+        s["totals"]["dislikes"] = 0
     if mode == "fixed":
         ex.check(
             view == "grid" and dataset == "ml1m" and "seed" in p,
@@ -646,9 +647,9 @@ def advance(db, s, kind, p):
         return ex.expose(db, s, p)
     k = ex.validate_action(s, kind, p)
     old = dict(s)
-    if kind in ("click", "skip", "like"):
-        count = {"click": "clicks", "skip": "skips", "like": "likes"}[kind]
-        s["totals"][count] += 1
+    if kind in ("click", "skip", "like", "dislike"):
+        count = kind + "s"
+        s["totals"][count] = s["totals"].get(count, 0) + 1
     action = s["ids"].index(k) if k is not None else (4 if kind == "skip" else None)
     old["decision_ms"] = max(0, round((ex.time.time() - s["issued_at"]) * 1000))
     s["step"] += 1
@@ -666,8 +667,21 @@ def advance(db, s, kind, p):
             "Model version changed",
         )
         ex.live_rank(s, rec, k)
+    elif kind == "dislike":
+        s.setdefault("disliked", []).append(k)
+        target = ex.adjacent(s, 1)
+        if target is None:
+            target = ex.adjacent(s, -1)
+        if target is None:
+            ex.event(db, old, kind, item=k, action=action, next_page_id=None)
+            ex.close(db, s, "exhausted")
+            return dict(done=True, totals=s["totals"])
+        s["position"] = target
+        ex.show(s)
     else:
-        s["position"] += len(s["ids"]) if kind == "next" else -1
+        target = ex.adjacent(s, 1 if kind == "next" else -1)
+        ex.check(target is not None, "No next page" if kind == "next" else "No previous card", 422)
+        s["position"] = target
         ex.show(s)
     if s["mode"] == "live":
         s["comments"] = parse_bool(p.get("include_history_comments"), s["comments"])
@@ -679,6 +693,7 @@ def advance(db, s, kind, p):
 
 @app.post("/api/select", defaults={"kind": "click"})
 @app.post("/api/like", defaults={"kind": "like"})
+@app.post("/api/dislike", defaults={"kind": "dislike"})
 @app.post("/api/next", defaults={"kind": "next"})
 @app.post("/api/previous", defaults={"kind": "previous"})
 @app.post("/api/skip", defaults={"kind": "skip"})

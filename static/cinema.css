@@ -318,17 +318,50 @@ dialog::backdrop { background: #05060ad9; backdrop-filter: blur(8px); }
   align-items: center;
 }
 .swipe-card .art { touch-action: pan-x pinch-zoom; user-select: none; }
+.swipe #notice { top: max(12px, env(safe-area-inset-top)); bottom: auto; }
 .swipe-copy { padding: 18px 0 108px; min-width: 0; }
 .swipe-copy h2 { font-size: clamp(30px, 3.3vw, 52px); letter-spacing: -.045em; overflow-wrap: anywhere; }
 .index { font: 600 13px/1.5 var(--display); letter-spacing: .14em; text-transform: uppercase; margin-bottom: 12px; color: var(--accent); }
 #swipeDesc { font-size: 17px; margin-bottom: 0; }
 #swipeDesc:not(.expanded) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 .expand { color: var(--accent); font-weight: 600; min-height: 44px; }
-.swipe-controls { grid-column: 2; grid-row: 2; align-self: end; z-index: 1; flex-wrap: wrap; }
+.swipe-controls {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: end;
+  z-index: 1;
+  container-type: inline-size;
+  --arrow-size: 64px;
+}
+.swipe-controls .actions { display: grid; grid-template-columns: repeat(2, var(--arrow-size)) repeat(2, 1fr); width: min(100%, 440px); }
+.swipe-controls .round { width: var(--arrow-size); height: var(--arrow-size); }
+.swipe-controls .round .icon { width: 28px; height: 28px; stroke-width: 2; }
+.swipe-controls .round:enabled:active { transform: scale(.95); }
+.swipe-controls :is(.primary, .secondary) {
+  min-height: var(--arrow-size);
+  padding-inline: 6px;
+  font-size: 16px;
+  border-radius: 15px;
+}
+.swipe-controls :is(.primary, .secondary) .icon { width: 21px; height: 21px; }
+#dislikeBtn { color: #ffb6bd; background: #ff87930e; border-color: #ffabb54d; }
+#dislikeBtn:enabled:hover { background: #ff879320; border-color: #ffabb58a; }
 .key-hint { color: var(--muted); font-size: 13px; }
 kbd { padding: 2px 5px; border: 1px solid var(--line); border-radius: 5px; }
-#likeBtn { padding-inline: 30px; }
-#likeBtn:hover .icon { fill: currentColor; }
+#likeBtn:enabled:hover .icon { fill: currentColor; }
+@container (max-width: 620px) {
+  .key-hint { display: none; }
+}
+@container (max-width: 389px) {
+  .swipe-controls .actions { --arrow-size: 56px; gap: 8px; }
+  .swipe-controls :is(.primary, .secondary) { font-size: 14px; gap: 6px; }
+  .swipe-controls :is(.primary, .secondary) .icon { width: 18px; height: 18px; }
+}
+@container (max-width: 325px) {
+  .swipe-controls .actions { --arrow-size: 52px; gap: 6px; }
+  .swipe-controls :is(.primary, .secondary) { padding-inline: 4px; gap: 4px; }
+  .swipe-controls :is(.primary, .secondary) .icon { display: none; }
+}
 .card-enter { animation: appear .24s ease-out; }
 main[aria-busy="true"] :is(.grid, .stage) { cursor: progress; opacity: .68; }
 @media (max-width: 960px) {
@@ -387,16 +420,21 @@ main[aria-busy="true"] :is(.grid, .stage) { cursor: progress; opacity: .68; }
   .replay .card-main { padding: 14px; }
   .stage, .swipe-card { display: block; }
   .stage { margin: 18px auto 0; }
-  .swipe-card .art { width: min(78%, 26svh); min-width: 150px; margin: auto; }
+  .swipe-card .art { width: min(78%, clamp(146px, 60svh - 306px, 28svh)); margin: auto; }
   .swipe-copy { padding: 16px 0; }
   .swipe-copy h2 { font-size: 26px; }
   .index { float: right; margin: 5px 0 0 10px; font-size: 11px; }
   .swipe-copy .facts { margin-top: 5px; font-size: 13px; }
   #swipeDesc { margin-top: 8px; font-size: 15px; line-height: 1.45; }
   #swipeDesc:not(.expanded) { -webkit-line-clamp: 3; }
-  .swipe-controls { padding: 12px 0 max(16px, env(safe-area-inset-bottom)); background: var(--ink); border-top: 1px solid var(--line); }
-  .swipe-controls .actions { width: 100%; gap: 14px; }
-  #likeBtn { flex: 1; }
+  .swipe-controls {
+    position: sticky;
+    bottom: 0;
+    padding: 12px 0 max(16px, env(safe-area-inset-bottom));
+    background: var(--ink);
+    border-top: 1px solid var(--line);
+  }
+  .swipe-controls .actions { margin-inline: auto; }
 }
 @media (max-width: 375px) {
   .settings .icon:first-child { display: none; }

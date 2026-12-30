@@ -110,6 +110,7 @@ const measured = (() => {
       "upBtn",
       "downBtn",
       "likeBtn",
+      "dislikeBtn",
     ]) {
       const el = document.getElementById(id);
       if (!el) continue;
@@ -121,7 +122,7 @@ const measured = (() => {
           (replay ? visible.size !== 4 : !page.has_next || !visible.size);
       if (id === "upBtn") disabled ||= !page?.has_previous || !visible.size;
       if (id === "downBtn") disabled ||= !page?.has_next || !visible.size;
-      if (id === "likeBtn") disabled ||= !visible.size;
+      if (id === "likeBtn" || id === "dislikeBtn") disabled ||= !visible.size;
       el.disabled = disabled;
     }
   }
@@ -246,6 +247,11 @@ const measured = (() => {
       page = data.done ? null : data;
       window.scrollTo(0, 0);
       if (!page) {
+        if (swipe) {
+          document.querySelector(".stage").hidden = true;
+          statusText.textContent = "Dislike saved. Reset to browse more picks.";
+          return;
+        }
         grid.replaceChildren();
         document.getElementById("history").hidden = true;
         statusText.textContent = "Replay complete · 10 decisions recorded.";
@@ -280,7 +286,7 @@ const measured = (() => {
         const random = data.actual_model === "random";
         const source = random ? "Random picks" : algoSelect.selectedOptions[0].textContent;
         const hint = swipe ? "Like a pick to see more like it." : "Choose a poster to update your feed.";
-        if (selected) main.dataset.lastPick = displayInfo(selected).name;
+        if (selected && action !== "dislike") main.dataset.lastPick = displayInfo(selected).name;
         const detail = random ? hint : "Based on “" + main.dataset.lastPick + "”";
         statusText.replaceChildren(icon(random ? "shuffle" : "model"), source);
         if (!swipe) {
@@ -294,6 +300,7 @@ const measured = (() => {
         info.textContent = detail;
         statusText.append(info);
         if (action === "like") message("Liked “" + main.dataset.lastPick + "”");
+        if (action === "dislike") message("Disliked “" + displayInfo(selected).name + "”");
       }
       observe();
     } catch (e) {

@@ -117,6 +117,9 @@ def event(db, s, kind, **extra):
         len(s.get("history", [])) if s.get("mode") == "live" else None
     )
     data.update(extra)
+    if kind in ("like", "dislike"):
+        # "action" is the card index. Keep the label separate from that index.
+        data["feedback"] = 1 if kind == "like" else -1
     db.execute(
         "INSERT INTO events(sid,utc,kind,payload) VALUES (?,?,?,?)",
         (s["sid"], datetime.now(timezone.utc).isoformat(), kind, encode(data)),
@@ -227,10 +230,24 @@ def show(s):
     check(s["ids"], "No more items", 422)
 
 
+def adjacent(s, direction):
+    """Keep the model's original ranks while skipping explicit negatives."""
+    if s["mode"] != "live" or (direction < 0 and s["view"] != "swipe"):
+        return None
+    hidden = set(s.get("disliked", ()))
+    i = s["position"] + (len(s["ids"]) if direction > 0 else -1)
+    while 0 <= i < len(s["ranking"]):
+        if s["ranking"][i] not in hidden:
+            return i
+        i += direction
+    return None
+
+
 def live_rank(s, rec, item):
     engine = rec.engines.get(s["model"])
     check(engine is not None, "Backend unavailable", 503)
     history = (s["history"] + [item])[-20:]
+    excluded = set(history).union(s.get("disliked", ()))
     check(
         all(engine._to_item_index(k) is not None for k in history),
         "Unknown history item",
@@ -240,11 +257,11 @@ def live_rank(s, rec, item):
         # The multi-model catalog is a union. Its size is not a bound on the
         # number of missing items in a particular backend's candidate set.
         # Preserve backend order, with no default model or random fill.
-        count = min(TOPK + len(history) + 100, len(engine.item2idx))
+        count = min(TOPK + len(excluded) + 100, len(engine.item2idx))
         while True:
             candidates = engine.recommend(history, topk=count)
             ranked = [
-                k for k in candidates if rec.catalog.has_movie(k) and k not in history
+                k for k in candidates if rec.catalog.has_movie(k) and k not in excluded
             ][:TOPK]
             if len(ranked) == TOPK or count >= len(engine.item2idx) or not candidates:
                 break
@@ -253,7 +270,7 @@ def live_rank(s, rec, item):
         raise Invalid("Recommendation failed or insufficient candidates", 503) from exc
     check(
         len(set(ranked)) == len(ranked) == TOPK
-        and not set(ranked).intersection(history),
+        and not set(ranked).intersection(excluded),
         "Invalid or repeated recommendations",
         503,
     )
@@ -371,13 +388,13 @@ def expose(db, s, p):
 
 def validate_action(s, kind, p):
     k = p.get("movie_id")
-    if kind in ("click", "like"):
+    if kind in ("click", "like", "dislike"):
         check(
             k in s["ids"] and k in s["visible"],
             "Only an exposed item on this page can be chosen",
             422,
         )
-        check((kind == "like") == (s["view"] == "swipe"), "Wrong action for view", 422)
+        check((kind != "click") == (s["view"] == "swipe"), "Wrong action for view", 422)
     else:
         check(k is None, "Unexpected item", 422)
     if s["mode"] == "fixed":
@@ -390,10 +407,4 @@ def validate_action(s, kind, p):
     else:
         check(kind != "skip", "Skip is reserved for fixed replay", 422)
         check(s["visible"], "View the current page before moving", 422)
-        if kind == "previous":
-            check(s["view"] == "swipe" and s["position"] > 0, "No previous card", 422)
-        if kind == "next":
-            check(
-                s["position"] + len(s["ids"]) < len(s["ranking"]), "No next page", 422
-            )
     return k
