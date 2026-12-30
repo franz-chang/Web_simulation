@@ -7,11 +7,11 @@
 ## What you can do
 
 - Browse the **grid page** at `/`: eight cards per page, arranged in four columns and two rows on desktop. Click a card to update the recommendation history, then page through the resulting list.
-- Browse the **swipe page** at `/swipe`: move vertically through cards and use **Like** as positive feedback.
+- Browse the **swipe page** at `/swipe`. Swipe up on the poster for the next item, swipe down to go back, or use the arrow keys. **Like** starts a new ranking.
 - Switch between **PopRec, BPR-MF, GRU4Rec, BERT4Rec, SASRec, LightGCN, and Mult-VAE**. BERT4Rec is the default when its weights are available.
 - Switch among `ml1m`, `amazon_all_beauty`, and `amazon_magazine_subscriptions` when their data and model files are installed.
 - Compare decisions on precomputed pages at `/replay` when a panel is configured.
-- The live grid offers item details and optional comments. Counts are measured from confirmed visibility.
+- Select the speech bubble beside a title to see the full synopsis, post a comment or switch between comments from this session and all sessions. Opening details leaves your recommendations in place.
 
 The default grid starts with eight eligible items. **Personalized recommendations begin after the first selection.** Switching datasets or models starts a new session.
 
@@ -35,6 +35,7 @@ The MovieLens dataset and poster images are **not included** in this repository.
 
 ```text
 MM-ML-1M-main/
+├── movies.dat
 ├── ratings.dat
 ├── movies_details_clean.csv
 └── posters/
@@ -100,7 +101,7 @@ The initial pool contains displayable items that the requested model can encode.
 
 Explicitly requesting an unknown model returns an error. Inference errors and insufficient candidates fail the action without advancing the history. The interactive API uses the selected engine directly. The lower-level legacy `recommend_ids` function can still use defaults unless called with `strict=True`. Use strict mode in evaluation code.
 
-For MovieLens the web UI uses titles from `movies.dat`. Enriched details require a matching normalized title and release year; leading articles written at the end of a MovieLens title (such as `Rainmaker, The`) are normalized before comparison. The live catalog excludes entries whose enriched metadata does not match, so the normal recommendation pages do not show a misleading poster. A direct request for an inconsistent item still gets the original MovieLens title, genres and an SVG placeholder, without external rating or vote information. Matching title and year is a conservative screen, not evidence that a poster was independently verified.
+The MovieLens grid uses titles, years and genres from `movies.dat`. A film qualifies for enriched details when the release year matches and the normalized title matches a full title or an explicit alternate name. This handles both `Rainmaker, The` and `Seven (Se7en)`. A year mismatch still excludes the film from live recommendations. Direct poster requests for unverified entries return an SVG placeholder. Title and year agreement cannot independently verify the artwork.
 
 ### Fixed replay
 

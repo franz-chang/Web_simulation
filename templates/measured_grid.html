@@ -1,50 +1,56 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebSim experimental platform</title>
-  <link rel="stylesheet" href="/static/style.css">
-</head>
-<body>
-  <main class="container">
-    <h1>WebSim experimental platform</h1>
-    <p class="subtitle"><a href="/swipe">Open the swipe-based recommendation page</a></p>
-    <p class="subtitle">Switch across MovieLens-1M, Amazon All Beauty, and Amazon Magazine Subscriptions, and test PopRec, BPR-MF, GRU4Rec, BERT4Rec, SASRec, LightGCN, and Mult-VAE in one interface.</p>
-
-    <section class="toolbar">
-      <label for="datasetSelect">Dataset</label>
-      <select id="datasetSelect">
-        <option value="ml1m">MovieLens-1M</option>
-        <option value="amazon_all_beauty">Amazon All Beauty</option>
-        <option value="amazon_magazine_subscriptions">Amazon Magazine Subscriptions</option>
-      </select>
-
-      <label for="algoSelect">Inference Model</label>
-      <select id="algoSelect">
-        <option value="poprec">PopRec</option>
-        <option value="bprmf">BPR-MF</option>
-        <option value="gru4rec">GRU4Rec</option>
-        <option value="bert4rec" selected>BERT4Rec</option>
-        <option value="sasrec">SASRec</option>
-        <option value="lightgcn">LightGCN</option>
-        <option value="multvae">Mult-VAE</option>
-      </select>
-      <label for="historyCommentSelect">History Comments</label>
-      <select id="historyCommentSelect">
-        <option value="show">Show</option>
-        <option value="hide" selected>Hide</option>
-      </select>
-      <button id="resetBtn" type="button">Random Reset</button>
-      <button id="nextBtn" type="button">Next Page</button>
-      <span id="statusText">Loading...</span>
-    </section>
-
-    <p id="history" class="subtitle"></p>
-    <section id="grid" class="grid"></section>
-  </main>
-
-  <script src="/static/measured.js"></script>
-  <script src="/static/measured_grid.js"></script>
-</body>
-</html>
+{% extends "cinema.html" %}
+{% block content %}
+  <section class="heading">
+    <div>
+      <h1>{% if replay %}Fixed <em>replay</em>{% else %}Discover <em id="subject">movies</em>{% endif %}</h1>
+      <p class="context" id="statusText" role="status">Loading picks…</p>
+    </div>
+    <div class="actions">
+      <button class="secondary" id="resetBtn" type="button">{{ icon('reset') }}{{ 'Restart replay' if replay else 'Reset' }}</button>
+      <button class="ticket primary" id="nextBtn" type="button" disabled>
+        {% if not replay %}<span class="stub" id="pageLabel">Page 01</span>{% endif %}
+        <span>{{ 'Skip' if replay else 'Next page' }}{{ icon('next') }}</span>
+      </button>
+    </div>
+  </section>
+  <p id="history" class="history" hidden></p>
+  <section id="grid" class="grid" aria-label="{{ 'Replay choices' if replay else 'Recommendations' }}">
+    {% for i in range(4 if replay else 8) %}<div class="skeleton" aria-hidden="true"></div>{% endfor %}
+  </section>
+  {% if not replay %}
+  <footer class="foot" hidden>
+    <button class="secondary" id="topBtn" type="button">{{ icon('next') }}Back to top</button>
+    <button class="secondary" id="moreBtn" type="button" disabled>Next page {{ icon('next') }}</button>
+  </footer>
+  <dialog id="detail" aria-labelledby="detailTitle">
+    <div class="dialog-inner">
+      <button class="round close" aria-label="Close details" type="button" autofocus>{{ icon('close') }}</button>
+      <div id="detailArt"></div>
+      <div class="dialog-copy">
+        <h2 id="detailTitle"></h2>
+        <div id="detailMeta" class="facts"></div>
+        <p id="detailDesc"></p>
+        <button type="button" id="chooseBtn" class="primary">Choose this movie {{ icon('next') }}</button>
+        <section class="comment-block">
+          <div class="comment-tools">
+            <h3>Comments</h3>
+            <label class="select-field">
+              <select id="historyCommentSelect" aria-label="Comment history">
+                <option value="hide" selected>This session</option>
+                <option value="show">All sessions</option>
+              </select>
+              {{ icon('chevron') }}
+            </label>
+          </div>
+          <div class="comment-list"></div>
+          <form class="comment-compose">
+            <input class="comment-input" aria-label="Comment" placeholder="Write a comment…" type="text" maxlength="500" required>
+            <button class="comment-submit-btn secondary" type="submit">Post</button>
+          </form>
+          <p id="commentStatus" role="status"></p>
+        </section>
+      </div>
+    </div>
+  </dialog>
+  {% endif %}
+{% endblock %}

@@ -1,84 +1,30 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebSim experimental platform</title>
-  <link rel="stylesheet" href="/static/swipe.css">
-</head>
-<body>
-  <main class="swipe-page">
-    <header class="page-head">
-      <div class="hero-copy">
-        <p class="eyebrow">Recommendation Sandbox</p>
-        <h1>WebSim experimental platform</h1>
-        <p class="hero-desc">Choose a dataset and model, then browse recommendation cards with a swipe-style interaction.</p>
+{% extends "cinema.html" %}
+{% block content %}
+  <section class="heading">
+    <div>
+      <h1>Swipe <em id="subject">movies</em></h1>
+      <p class="context" id="statusText" role="status">Loading picks…</p>
+    </div>
+    <button class="secondary" id="resetBtn" type="button">{{ icon('reset') }}Reset</button>
+  </section>
+  <section class="stage">
+    <article id="swipeCard" class="swipe-card">
+      <div class="art"><img id="swipePoster" class="poster" alt=""><span class="fallback" hidden>Artwork unavailable</span></div>
+      <div class="swipe-copy">
+        <p class="index" id="indexBadge">Item 1</p>
+        <h2 id="swipeTitle">Loading…</h2>
+        <div id="swipeMeta" class="facts"></div>
+        <p id="swipeDesc"></p>
+        <button id="expandBtn" class="expand" type="button" aria-expanded="false" aria-controls="swipeDesc" hidden>Read more</button>
       </div>
-      <a href="/" class="back-link">Back to the grid page</a>
-    </header>
-
-    <section class="swipe-layout">
-      <aside class="left-controls panel">
-        <h2>Control Panel</h2>
-        <p class="panel-tip">Changing the dataset or model automatically loads a new first item.</p>
-
-        <label class="control-box">
-          <span>Dataset</span>
-          <select id="datasetSelect">
-            <option value="ml1m">MovieLens-1M</option>
-            <option value="amazon_all_beauty">Amazon All Beauty</option>
-            <option value="amazon_magazine_subscriptions">Amazon Magazine Subscriptions</option>
-          </select>
-        </label>
-
-        <label class="control-box">
-          <span>Recommendation Model</span>
-          <select id="algoSelect">
-            <option value="poprec">PopRec</option>
-            <option value="bprmf">BPR-MF</option>
-            <option value="gru4rec">GRU4Rec</option>
-            <option value="bert4rec" selected>BERT4Rec</option>
-            <option value="sasrec">SASRec</option>
-            <option value="lightgcn">LightGCN</option>
-            <option value="multvae">Mult-VAE</option>
-          </select>
-        </label>
-      </aside>
-
-      <section class="center-panel panel">
-        <div class="center-top">
-          <button id="resetBtn" type="button" class="action-btn wide-btn">Random Reset</button>
-          <p class="hotkey-tip">Keyboard shortcuts: ↑ swipe up / ↓ swipe down</p>
-        </div>
-
-        <article id="swipeCard" class="swipe-card">
-          <img id="swipePoster" class="poster" src="" alt="Recommended content poster">
-          <div class="content">
-            <h3 id="swipeTitle" class="title">Loading...</h3>
-            <p id="swipeDesc" class="desc">Preparing recommended content</p>
-          </div>
-        </article>
-
-        <div class="meta-row" aria-live="polite">
-          <span id="datasetBadge" class="meta-chip">MovieLens-1M</span>
-          <span id="modelBadge" class="meta-chip">SASRec</span>
-          <span id="indexBadge" class="meta-chip">Item 0</span>
-        </div>
-
-        <p id="statusText" class="status-text">Loading...</p>
-      </section>
-
-      <aside class="right-controls panel">
-        <h2>Swipe Controls</h2>
-        <p class="panel-tip">Swiping browses items. Like a movie to update recommendations.</p>
-        <button id="upBtn" type="button" class="action-btn">Swipe Up</button>
-        <button id="downBtn" type="button" class="action-btn">Swipe Down</button>
-        <button id="likeBtn" type="button" class="action-btn">Like This Movie</button>
-      </aside>
-    </section>
-  </main>
-
-  <script src="/static/measured.js"></script>
-  <script src="/static/measured_swipe.js"></script>
-</body>
-</html>
+    </article>
+    <div class="swipe-controls">
+      <div class="actions">
+        <button class="round" id="upBtn" type="button" aria-label="Previous item" aria-keyshortcuts="ArrowUp" title="Previous (↑)" disabled>{{ icon('next') }}</button>
+        <button class="round" id="downBtn" type="button" aria-label="Next item" aria-keyshortcuts="ArrowDown" title="Next (↓)" disabled>{{ icon('next') }}</button>
+        <button class="primary" id="likeBtn" type="button" disabled>{{ icon('heart') }}Like</button>
+      </div>
+      <span class="key-hint">Use <kbd>↑</kbd> <kbd>↓</kbd> to browse</span>
+    </div>
+  </section>
+{% endblock %}

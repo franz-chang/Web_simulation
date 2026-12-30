@@ -280,12 +280,26 @@ def metadata_index(root):
     def norm(title):
         # MovieLens puts leading articles after a comma ("Rainmaker, The").
         # The enriched catalog uses the natural order ("The Rainmaker").
-        article = re.fullmatch(r"(.+),\s+(The|An|A)\s*", title, re.IGNORECASE)
+        article = re.fullmatch(
+            r"(.+),\s+(The|An|A|La|Le|Les|Il|Das|Die|Der|El|Los|Un|Une)",
+            title.strip(), re.IGNORECASE,
+        )
         if article:
             title = f"{article[2]} {article[1]}"
         return "".join(
             c for c in unicodedata.normalize("NFKC", title).casefold() if c.isalnum()
         )
+
+    def title_matches(source, enriched):
+        # MovieLens sometimes includes an alternate title, e.g. Seven (Se7en).
+        # Only accept an entire name, never an arbitrary substring.
+        key = norm(enriched)
+        if not key:
+            return False
+        if key == norm(source):
+            return True
+        alias = re.fullmatch(r"(.+?)\s+\(([^()]+)\)", source)
+        return bool(alias and key in (norm(alias[1]), norm(alias[2])))
 
     out = {}
     with (root / "movies.dat").open(encoding="latin-1") as f:
@@ -295,7 +309,7 @@ def metadata_index(root):
             match = re.fullmatch(r"(.+) \((\d{4})\)", title)
             year = re.search(r"(?:18|19|20)\d{2}", release)
             consistent = bool(
-                match and year and year[0] == match[2] and norm(item) == norm(match[1])
+                match and year and year[0] == match[2] and title_matches(match[1], item)
             )
             out[k] = (title, genre.replace("|", ", "), consistent)
     return out
@@ -311,6 +325,8 @@ def canonical(card, root):
         card["id"], ("Movie " + card["id"], "Unverified metadata", False)
     )
     card.update(title=title, metadata="title_year_match" if ok else "movielens_only")
+    if ok:
+        card["genres"] = genre.split(", ")
     if not ok:
         card.update(description=genre, rating_value=None, rating_count=None)
     return card

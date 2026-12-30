@@ -1,3 +1,62 @@
+// Grid and swipe share the same catalogue and session controls.
+const datasetSelect = document.getElementById("datasetSelect");
+const algoSelect = document.getElementById("algoSelect");
+const resetBtn = document.getElementById("resetBtn");
+const statusText = document.getElementById("statusText");
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("icon");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(svg.namespaceURI, "use");
+  use.setAttribute("href", "#i-" + name);
+  svg.append(use);
+  return svg;
+}
+
+function applyOptions(select, enabled, selected) {
+  for (const option of select.options) option.disabled = !enabled.includes(option.value);
+  select.value = selected;
+}
+
+function displayInfo(card) {
+  const title = card.title || "Untitled";
+  const match = card.metadata && title.match(/^(.+) \((\d{4})\)$/);
+  const name = match ? match[1].replace(/^(.+), (The|An|A)$/, "$2 $1") : title;
+  const facts = [match?.[2], ...(card.genres || [])].filter(Boolean).join(" · ");
+  return { name, facts };
+}
+
+function rating(card) {
+  if (card.rating_value == null) return "";
+  const score = document.createElement("span");
+  score.className = "score";
+  score.setAttribute("aria-label", "Rating " + card.rating_label + " out of 5");
+  score.append(icon("star"), card.rating_label);
+  return score;
+}
+
+function showArtwork(img, card) {
+  const fallback = img.nextElementSibling;
+  const missing = () => {
+    img.hidden = true;
+    fallback.hidden = false;
+  };
+  img.alt = card.title;
+  img.onerror = missing;
+  img.hidden = false;
+  fallback.hidden = true;
+  if (card.image) img.src = card.image;
+  else missing();
+}
+
+async function fetchJSON(url, options = {}) {
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || !data) throw new Error(data?.error || "Could not load the feed.");
+  return data;
+}
+
 // Only the current server-issued slate can be observed or acted on.
 const measured = (() => {
   let page = null,
@@ -9,8 +68,16 @@ const measured = (() => {
   const swipe = location.pathname === "/swipe";
   const uid = () =>
     Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
-  const message = (text) =>
-    (document.getElementById("statusText").textContent = text);
+  const main = document.getElementById("main");
+  const notice = document.getElementById("notice");
+  const resetContent = Array.from(resetBtn.childNodes);
+  let timer;
+  function message(text) {
+    clearTimeout(timer);
+    notice.textContent = text;
+    notice.hidden = !text;
+    timer = setTimeout(() => (notice.hidden = true), 4500);
+  }
   function stop() {
     if (observer) observer.disconnect();
     for (const timer of timers.values()) clearTimeout(timer);
@@ -33,11 +100,13 @@ const measured = (() => {
     return data;
   }
   function controls() {
+    main.setAttribute("aria-busy", String(busy));
     for (const id of [
       "datasetSelect",
       "algoSelect",
       "resetBtn",
       "nextBtn",
+      "moreBtn",
       "upBtn",
       "downBtn",
       "likeBtn",
@@ -46,7 +115,7 @@ const measured = (() => {
       if (!el) continue;
       let disabled =
         busy || (replay && ["datasetSelect", "algoSelect"].includes(id));
-      if (id === "nextBtn")
+      if (id === "nextBtn" || id === "moreBtn")
         disabled ||=
           !page ||
           (replay ? visible.size !== 4 : !page.has_next || !visible.size);
@@ -58,7 +127,7 @@ const measured = (() => {
   }
   function observe() {
     stop();
-    if (!page || document.hidden) return;
+    if (!page || document.hidden || document.querySelector("dialog[open]")) return;
     const active = page;
     const io = new IntersectionObserver(
       (entries) => {
@@ -108,9 +177,7 @@ const measured = (() => {
                 el.dataset.exposed = "true";
                 controls();
                 if (replay && visible.size === 4)
-                  message(
-                    "Step " + page.step + " of 10 · Choose a movie or skip.",
-                  );
+                  statusText.textContent = "Step " + page.step + " of 10 · Choose a movie or skip.";
               } catch (e) {
                 if (page === active) message(e.message);
               }
@@ -139,6 +206,9 @@ const measured = (() => {
       return;
     }
     busy = true;
+    message("");
+    const selected = k && page?.cards.find((card) => card.id === k);
+    const keyboard = document.activeElement?.matches(".card-main:focus-visible");
     controls();
     try {
       let data;
@@ -168,47 +238,74 @@ const measured = (() => {
             !swipe && !replay && historyCommentsEnabled(),
         });
       }
+      if (!data.done && (!data.cards || !data.cards.length)) {
+        throw new Error("No picks available. Choose another model or reset.");
+      }
       stop();
       visible.clear();
       page = data.done ? null : data;
+      window.scrollTo(0, 0);
       if (!page) {
         grid.replaceChildren();
-        document.getElementById("history").textContent = "";
-        message("Replay complete · 10 decisions recorded.");
+        document.getElementById("history").hidden = true;
+        statusText.textContent = "Replay complete · 10 decisions recorded.";
         return;
       }
-      applyAvailableDatasets(data.available_datasets, data.dataset_key);
-      applyAvailableModels(data.available_models, data.model_name);
+      applyOptions(datasetSelect, data.available_datasets.filter(d => d.enabled).map(d => d.key), data.dataset_key);
+      applyOptions(algoSelect, data.available_models, data.model_name);
+      if (!replay) {
+        document.getElementById("subject").textContent = data.dataset_key === "ml1m" ? "movies" : "products";
+      }
+      resetBtn.replaceChildren(...resetContent);
+      document.querySelector(".stage, #grid").hidden = false;
       if (swipe) {
-        renderCard(data.cards[0], true);
-        swipeCard.dataset.movieId = data.cards[0].id;
-        delete swipeCard.dataset.exposed;
+        renderCard(data.cards[0]);
         indexBadge.textContent = "Item " + data.page;
-        modelBadge.textContent = modelLabel(data.actual_model);
-        datasetBadge.textContent = datasetLabel(data.dataset_key);
       } else {
         renderCards(data.cards);
+        if (keyboard) grid.querySelector(".card-main")?.focus({preventScroll: true});
         if (replay) {
-          document.getElementById("history").textContent =
-            "Recent history · " +
-            data.history.map((i) => data.history_meta[i].title).join(" → ");
-          grid.querySelectorAll(".comment-block").forEach((el) => el.remove());
+          const history = document.getElementById("history");
+          history.hidden = false;
+          history.textContent = "Recent history · " + data.history.map((i) => data.history_meta[i].title).join(" → ");
+        } else {
+          document.getElementById("pageLabel").textContent = "Page " + String(data.page).padStart(2, "0");
+          document.querySelector(".foot").hidden = !data.cards.length;
+          document.getElementById("moreBtn").textContent = data.has_next ? "Next page →" : "End of picks";
         }
       }
-      message(
-        replay
-          ? "Step " + data.step + " of 10 · View all four cards."
-          : modelLabel(data.actual_model) +
-              " · " +
-              (swipe ? "Item " : "Page ") +
-              data.page,
-      );
+      if (replay) {
+        statusText.textContent = "Step " + data.step + " of 10 · View all four cards.";
+      } else {
+        const random = data.actual_model === "random";
+        const source = random ? "Random picks" : algoSelect.selectedOptions[0].textContent;
+        const hint = swipe ? "Like a pick to see more like it." : "Choose a poster to update your feed.";
+        if (selected) main.dataset.lastPick = displayInfo(selected).name;
+        const detail = random ? hint : "Based on “" + main.dataset.lastPick + "”";
+        statusText.replaceChildren(icon(random ? "shuffle" : "model"), source);
+        if (!swipe) {
+          const pos = document.createElement("span");
+          pos.className = "sr";
+          pos.textContent = " · Page " + data.page + " · ";
+          statusText.append(pos);
+        }
+        const info = document.createElement("span");
+        info.className = "hint";
+        info.textContent = detail;
+        statusText.append(info);
+        if (action === "like") message("Liked “" + main.dataset.lastPick + "”");
+      }
       observe();
     } catch (e) {
-      message(e.message);
       if (page) {
         datasetSelect.value = page.dataset_key;
         algoSelect.value = page.model_name;
+        message(e.message + " · Try again or reset.");
+      } else {
+        statusText.textContent = e.message;
+        const area = document.querySelector(".stage, #grid");
+        area.hidden = true;
+        resetBtn.textContent = "Try again";
       }
     } finally {
       busy = false;
@@ -216,6 +313,10 @@ const measured = (() => {
     }
   }
   document.addEventListener("visibilitychange", observe);
+  for (const select of [datasetSelect, algoSelect]) {
+    select.addEventListener("change", () => run("init"));
+  }
+  resetBtn.addEventListener("click", () => run("init"));
   window.addEventListener("pagehide", (e) => {
     stop();
     if (!e.persisted && page && navigator.sendBeacon)
@@ -233,6 +334,10 @@ const measured = (() => {
   return {
     run,
     replay,
+    message,
+    stop,
+    observe,
+    canDiscuss: (id) => !busy && visible.has(id),
     get id() {
       return page?.page_id;
     },

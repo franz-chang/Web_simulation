@@ -8,6 +8,26 @@ from recommender import MovieCatalog
 
 
 class MovieMetadataTests(unittest.TestCase):
+    def test_exact_alias_in_same_year_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "movies.dat").write_text(
+                "47::Seven (Se7en) (1995)::Crime|Thriller\n"
+                "97::Hate (Haine, La) (1995)::Drama\n"
+                "98::Film (Another film) (1995)::Drama\n"
+                "99::Film (Another film) (1995)::Drama\n",
+                encoding="latin-1",
+            )
+            (root / "movies_details_clean.csv").write_text(
+                "Id,Title,Release Date\n47,Se7en,1995\n97,La Haine,1995\n"
+                "98,Another film,2003\n99,Another,1995\n"
+            )
+            movies = experiment.metadata_index(root)
+            self.assertEqual({k for k, row in movies.items() if row[2]}, {"47", "97"})
+            card = experiment.canonical({"id": "47"}, root)
+            self.assertEqual(card["genres"], ["Crime", "Thriller"])
+            self.assertEqual(card["title"], "Seven (Se7en) (1995)")
+
     def test_trailing_articles_match_but_wrong_year_is_excluded(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
